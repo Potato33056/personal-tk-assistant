@@ -12,7 +12,8 @@ const titles=['Funda de silicona para teléfono con protección de cámara','Car
   'Protector de celular con diseño minimalista y anillo magnético','Funda de TPU resistente a caídas para smartphone'];
 const products=Array.from({length:64},(_,i)=>({
   id:String(9007199254740993011n+BigInt(i)),title:titles[i%titles.length],image:images+'/'+i+'.svg',
-  price:'MX$'+(89+13*i%70)+'.90',stock:i===3?0:125+i*77%212,categoryName:'手机壳',
+  price:'MX$'+(89+13*i%70)+'.90',stock:i===0?null:i===3?0:125+i*77%212,categoryName:'手机壳',
+  display_promotion:i===0?'关联促销  试销活动':'',
   promotionPrice:i%3===1?'MX$78.90':'',create_time:1782000000-i*17000,update_time:1791000000-i*12000,
 }));
 const platform=`export const isExtension=false;
@@ -131,6 +132,9 @@ try{
   assert.equal(await table.getAttribute('aria-rowcount'),'51');
   assert.ok(await mounted.count()<50);
   assert.equal(await mounted.first().locator('.row-actions button').count(),6);
+  assert.equal(await mounted.first().locator('.stock-value').innerText(),'—');
+  assert.equal(await mounted.nth(3).locator('.stock-value').innerText(),'0');
+  assert.match(await mounted.first().locator('.product-price').innerText(),/试销活动/);
   assert.equal(await find('.metric-data').count(),4);
   assert.match(await find('[data-product-date]').first().getAttribute('title'),/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}｜/);
   async function checkLayout(width,height,viewportHeight=900){

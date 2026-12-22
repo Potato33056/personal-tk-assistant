@@ -43,6 +43,105 @@ function run(group, payloads, bound = scope) {
   return {requests, result};
 }
 
+const independent = {...scope, independent:true, documentId:'seller-document', url:origin+'/home', sourceUrl:undefined};
+
+test('independent metrics use the current seller on home, without a product request, count or observed query', async () => {
+  for (const [group, responses, expected] of [
+    ['identity', [identity], {shop_name:'F 店', shop_code:'F-3', shop_status:3}],
+    ['growth', [growth], {novice_status:2, order_limit:0}],
+    ['sps', [score(3), score(4,2)], {sps_score:4}],
+    ['health', [{score:0}], {health_score:0}],
+    ['violations', [{records:[], total:0}], {review_cases:[]}]
+  ]) {
+    let checks = 0;
+    const {requests,result} = run(group, responses.map(ok), {...independent,assertCurrent:async()=>checks++});
+    assert.deepEqual(await result, expected);
+    assert.equal(checks, 2);
+    assert.equal(requests.length, responses.length);
+    for (const request of requests) {
+      const endpoint = new URL(request.url);
+      assert.equal(endpoint.origin, origin);
+      assert.equal(endpoint.searchParams.get('oec_seller_id'), id);
+      assert.equal(endpoint.searchParams.has('fp'), false);
+      assert.doesNotMatch(endpoint.pathname, /product/);
+    }
+  }
+});
+
+test('independent metrics require a pinned seller document and reject cross-site or stale page context before I/O', async () => {
+  const pageContext = {sellerId:id, origin, query:{fp:'seen', aid:'1234', cookie:'private', oec_seller_id:'2'}};
+  const {requests,result} = run('growth', [ok(growth)], {...independent,pageContext});
+  await result;
+  const query = new URL(requests[0].url).searchParams;
+  assert.equal(query.get('fp'),'seen');
+  assert.equal(query.get('aid'),'1234');
+  assert.equal(query.get('oec_seller_id'),id);
+  assert.equal(query.has('cookie'),false);
+  for (const patch of [{tabId:-1}, {documentId:''}, {independent:false}, {url:origin+'/affiliate'},
+    {url:'https://seller-sg.tiktok.com/home'}, {url:origin+'/home?shop_id=8'},
+    {url:origin+'/home?oec_seller_id='+id+'&oec_seller_id=1'}, {shop:{...scope.shop,bindingKey:''}},
+    {shop:{...scope.shop,origin:'https://seller-us.tiktok.com'}},
+    {pageContext:{...pageContext,sellerId:'1'}}, {pageContext:{...pageContext,origin:'https://seller-us.tiktok.com'}}]) {
+    const read = run('growth', [], {...independent, ...patch});
+    await assert.rejects(read.result,{scopeChanged:true});
+    assert.equal(read.requests.length,0);
+  }
+});
+
+test('independent merchant reads pin the API to the binding across local, cross-border and global pages', async () => {
+  const globalHost = 'seller.tiktokshopglobalselling.com';
+  const sea = 'api16-normal-sg.tiktokshopglobalselling.com';
+  const eu = 'api16-normal-no1a.tiktokshopglobalselling.com';
+  for (const [region,pageHost,apiHost] of [
+    ['TH','seller-th.tiktok.com',sea],
+    ['US','seller-us.tiktok.com','seller.us.tiktokshopglobalselling.com'],
+    ['US','seller.us.tiktokshopglobalselling.com','seller-us.tiktok.com'],
+    ['ID','seller-id.tokopedia.com','seller-id.tokopedia.com'],
+    ['ID',globalHost,'seller-id.tokopedia.com'],
+    ['DE',globalHost,eu],
+    ['MX',globalHost,sea],
+    ['GB',globalHost,'seller-uk.tiktok.com'],
+    ['GB','seller-uk.tiktok.com',eu],
+    ['TH','seller.tiktokglobalshop.com','seller-th.tiktok.com'],
+    ['SG','seller.tiktokshop.com',sea]
+  ]) {
+    const pageOrigin = 'https://'+pageHost, apiOrigin = 'https://'+apiHost;
+    const shop = {...scope.shop,region,origin:apiOrigin};
+    const data = {seller:{...identity.seller,shop_region:region}};
+    for (const origin of new Set([undefined,pageOrigin,apiOrigin])) {
+      const pageContext = origin && {sellerId:id,origin,query:{fp:'observed'}};
+      const read = run('identity',[ok(data)],{...independent,shop,url:pageOrigin+'/home?shop_region='+region,pageContext});
+      await read.result;
+      const endpoint = new URL(read.requests[0].url);
+      assert.equal(endpoint.origin,apiOrigin);
+      assert.equal(endpoint.searchParams.get('fp'),origin ? 'observed' : null);
+    }
+  }
+  const shop = {...scope.shop,region:'TH',origin:'https://'+sea};
+  for (const patch of [
+    {url:'https://seller-sg.tiktok.com/home'}, {url:'https://seller-th.tokopedia.com/home'},
+    {url:'https://'+globalHost+'/home?shop_region=US'}, {url:'https://'+globalHost+'/home?seller_id=2'},
+    {url:'https://seller-th.tiktok.com.attacker.test/home'}, {shop:{...shop,origin:'https://'+eu}},
+    {pageContext:{sellerId:id,origin:'https://'+globalHost,query:{fp:'other'}}},
+    {pageContext:{sellerId:'2',origin:shop.origin,query:{fp:'other'}}}
+  ]) {
+    const read = run('identity',[],{...independent,shop,...patch});
+    await assert.rejects(read.result,{scopeChanged:true});
+    assert.equal(read.requests.length,0);
+  }
+});
+
+test('merchant 401/403 never masquerade as an operations login error, including violation pagination', async () => {
+  for (const group of ['identity','growth','sps','health','violations']) {
+    await assert.rejects(run(group,[{code:'429'}],independent).result,{rateLimited:true});
+    for (const status of [401,403]) {
+      await assert.rejects(readShopMetric(independent, group, {pace:noWait,
+        readInPage:async()=>({ok:false,status,text:'private'})}), error =>
+        error.merchantDenied && error.merchantStatus === status && !error.status && !error.message.includes('private'));
+    }
+  }
+});
+
 test('summary count accepts only nonnegative safe integers and digit strings, including a confirmed zero', () => {
   for (const value of [0, 1, ' 004 ', '0', Number.MAX_SAFE_INTEGER]) assert.equal(normalizeProductCount(value), Number(value));
   for (const value of [null, false, true, '', '  ', '-0', -1, 1.5, '2.0', '1e5', '0x10', id, NaN, Infinity, [], [8], {}]) {

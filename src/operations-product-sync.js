@@ -1,5 +1,6 @@
 import {PRODUCT_FP_ALGO,productImageAddress,readFingerprint} from './operations-product-fingerprint.js';
 import {operationsShopKey} from './operations-model.js';
+import {normalizeProductOffer} from './operations-product-values.js';
 
 const hour=3_600_000;
 const duration=20*hour;
@@ -51,6 +52,7 @@ function normalizeItem(p) {
   return {product_id:p.id,title:p.title,image_url:productImageAddress(p.image)?p.image:null,
     category_id:String(p.categoryId??''),category_name:String(p.categoryName??''),
     min_price:p.minPrice??null,max_price:p.maxPrice??null,sku_count:number(p.sku_count),
+    ...(p.offer?{offer:normalizeProductOffer(p.offer)}:{}),
     seller_sku:typeof p.seller_sku==='string'?p.seller_sku:'',product_status:number(p.product_status),
     create_time:number(p.create_time),update_time:number(p.update_time)};
 }
@@ -285,7 +287,8 @@ export async function uploadCatalog({items,total,scope,account,assertPage,reques
     const prepared=await attachFingerprints(items,local,'operationsProductImages:'+PRODUCT_FP_ALGO+identity,read,assertPage);
     const since=Number(task.since_update_time);
     const incremental=task.mode==='incremental'&&Number.isFinite(since)&&since>0;
-    const rows=prepared.filter(({item,computed})=>!incremental||computed||!(item.update_time>0)||
+    // Stock and effective promotions change without a product edit.
+    const rows=prepared.filter(({item,computed})=>!incremental||item.offer||computed||!(item.update_time>0)||
       !Number.isFinite(Number(item.update_time))||item.update_time>=since).map(row=>row.item);
     const size=Math.max(1,Math.min(200,Math.trunc(Number(task.batch_size))||200));
     for(let index=0,no=1;index<rows.length;index+=size,no++) {

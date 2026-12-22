@@ -6,6 +6,7 @@ import {createUiAppearance} from './ui-appearance.js';
 import {appearanceSettings,appearanceToggle,bindAppearanceControls,syncAppearanceControls} from './ui-appearance-controls.js';
 import {normalizeBaseUrl,presets} from './providers.js';
 import {filterProducts,sortProducts,formatMetric,metricNumber,selectMetric,countDuplicateProducts,selectTitleOptimizeDefaultCandidates} from './model.js';
+import {recentProductDates} from './operations-product-values.js';
 import {hasProductCache,getCachedProducts,prepareProductCache,saveProductPages,discardProductCache,getMetricCache,saveMetricCache,clearProductSnapshots,getOptimizedTitleIds,saveOptimizedTitleIds} from './product-cache.js';
 import {createReadScheduler,createPagedProductDataset,createMemoizedProductRows,createBatchedRefresh} from './core-data-pipeline.js';
 import {OPPORTUNITIES_PAGE_SIZE,OPPORTUNITY_PAGE_SIZE_OPTIONS,opportunityColumns,sortOpportunityRows,opportunityCsv,opportunityCategorySelection} from './opportunity-model.js';
@@ -256,11 +257,6 @@ async function persistTask(task){
 }
 function headings(){return ui.pages[state.view]||{};}
 function metricLabel(key){return metrics.options.find(item=>item.key===key)?.label||key;}
-function recentProductDates(days=7){
-  const today=new Date(),start=new Date(today);
-  start.setDate(start.getDate()-days);
-  return [start,today].map(date=>[date.getFullYear(),date.getMonth()+1,date.getDate()].map(value=>String(value).padStart(2,'0')).join('-'));
-}
 let dateRange=recentProductDates();
 function render(){
   unmountRanking?.();unmountRanking=null;
@@ -2709,11 +2705,11 @@ function productRow(product,rowIndex) {
     </td>
     <td><div class="product-price">
       <span class="price-regular">${esc(product.price||'-')}</span>
-      ${product.promotionPrice?`<span class="pill">促销价：${esc(product.promotionPrice)}</span>
-        ${product.discount_ratio?`<small>${esc(product.discount_ratio)}</small>`:''}
-        ${product.display_promotion?`<small>${esc(product.display_promotion)}</small>`:''}`:''}
+      ${product.promotionPrice?`<span class="pill">促销价：${esc(product.promotionPrice)}</span>`:''}
+      ${product.discount_ratio?`<small>${esc(product.discount_ratio)}</small>`:''}
+      ${product.display_promotion?`<small>${esc(product.display_promotion)}</small>`:''}
     </div></td>
-    <td class="numeric"><span class="stock-value ${Number(product.stock)>0?'stock-positive':'stock-low'}">${esc(product.stock??0)}</span></td>
+    <td class="numeric"><span class="stock-value ${product.stock==null?'':Number(product.stock)>0?'stock-positive':'stock-low'}">${esc(product.stock??'—')}</span></td>
     ${state.selectedMetrics.map(key=>`<td class="numeric cell-metric"><span class="metric-value" data-metric-tone="${esc(metricTone(key))}">${esc(formatMetric(product.gmvInfos?.stats?.[key],metricLabel(key)))}</span></td>`).join('')}
     <td><div class="row-actions">${btn('优化激活','optimize','data-id="'+productId+'"')}
       ${btn('下载图片','download-image','data-id="'+productId+'"')}

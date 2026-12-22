@@ -9,6 +9,7 @@ import {currencyName, denomination, money, compareNumber, units, depositRow, cur
 import {financeReadRef, flowType, flowStatus, paymentLabel, sameFinanceRead, withdrawalSucceeded} from './web-finance-status.js';
 
 const date = n=>n ? when(n) : '—';
+const syncGuide = '请登录星轨插件，打开已绑定且在用的店铺后台并保持登录。插件会按权限定期同步经营数据、保证金和回款。';
 const unit = (n,code) => n == null ? '—' : money(n,denomination(code))+' '+(code?currencyName(code):'币种待核对');
 const yuan = n => n == null ? '—' : '¥'+money(n);
 const warn = text => `<small class="ops-warning">${e(text)}</small>`;
@@ -45,7 +46,8 @@ export function homeDeposits(shops, view = {}, now) {
     return `<tr><td>${currencyName(group.currency)}</td><td><b>${money(group.balance,digits)}</b></td>
       <td>${money(group.locked,digits)}</td><td>${group.count}</td></tr>`;
   }),'在用店铺保证金','money-currencies') :
-    unopened || unknown || failed ? '' : '<p class="ops-empty">尚未同步保证金。当前版本在读取已绑定店铺的商品列表首页后，由插件单独查询保证金账户。</p>';
+    unopened || unknown || failed ? '' : active.length ? `<p class="ops-empty">尚未同步保证金。${syncGuide}</p>` :
+    '<p class="ops-empty">当前范围没有在用店铺。</p>';
   return {due:due.length, shortage, unknownDue:active.filter(r=>!r.dueKnown).length, html:`<section class="ops-panel web-list money-home">
     <div class="ops-section-head"><h3>资金</h3><a href="/tk/deposits">保证金管理 →</a></div>
     ${content}${excluded && (groups.length || unopened || unknown || failed)?`<p class="ops-foot">${excluded}，未计入合计。</p>`:''}
@@ -72,7 +74,7 @@ function overview(scope) {
   const missing = excluded(values.estimate);
   const fx = values.estimate.used.map(code=>rateHint(code,rates));
   const hasPayouts = !deposit && base.some(r=>Array.isArray(r.entry?.value?.funds?.payouts));
-  const failed = base.some(r=>r.entry?.failedAt && !r.entry.value);
+  const failed = base.some(r=>r.entry?.failedAt && !r.entry.observedAt);
   const empty = hasPayouts?'暂无可用的在途摘要':failed?'读取失败，暂无可用记录':'暂无同步数据';
   const caption = missing || (fx.length===1 ? fx[0] : fx.length ? (scope.demoRates?'按演示汇率估算':'按币种折算') :
     s.known ? s.estimate==null?'按原币汇总':'按人民币汇总' : empty);
@@ -121,8 +123,8 @@ function overview(scope) {
   if (!deposit) messages.push(title+'。'+caption+'。');
   if (!deposit && (scope.view.sort==='current' ? base.some(r=>r.current.count && r.currentSum==null) : missing))
     messages.push('无法折算的金额仅在同币种内排序，金额不明或多币种无法合计的店铺列在最后。');
-  if (base.some(r=>r.entry?.value && (r.entry.failedAt || r.entry.fieldObservedAt))) messages.push('部分记录沿用上次结果，请核对各项同步时间。');
-  if (!s.known && !hasPayouts && !failed && base.length) messages.push('请在已绑定店铺打开星轨商品管理，读取商品列表首页。');
+  if (base.some(r=>r.entry?.observedAt && (r.entry.failedAt || r.entry.fieldObservedAt))) messages.push('部分记录沿用上次结果，请核对各项同步时间。');
+  if (!s.known && !hasPayouts && !failed && base.some(r=>!r.shop.shelved)) messages.push(syncGuide);
   return `<section class="overview-cards money-stats" aria-label="${deposit?'保证金概览':'在途与回款概览'}">${cards}</section>
     ${messages.length ? `<p class="money-note">${e(messages.join(' '))}</p>` : ''}`;
 }
@@ -174,13 +176,13 @@ function filters({view:v,deposit,shops,base,due}) {
 }
 
 function sync(row,now) {
-  const {synced,payoutAt,notices}=financeSyncInfo(row);
+  const {synced,payoutAt,notices,earlier}=financeSyncInfo(row);
   const clock = at=>`<time title="${date(at)}">${healthSyncTime(at,now)?.relative || date(at)}</time>`;
   // A failed first statement has no timestamp. A successful payment list
   // still has its own, even when the two sections arrived in different rounds.
   let text = synced ? clock(synced) : '';
   if (payoutAt && payoutAt!==synced) text = (synced?'摘要 '+text+'<br>':'')+'回款 '+clock(payoutAt);
-  return text+notices.map(warn).join('') || '未同步';
+  return text+earlier.map(note).join('')+notices.map(warn).join('') || '未同步';
 }
 
 const flags = row => row.status===3 ? tag('封店','danger') : '';
@@ -238,7 +240,8 @@ function transitCell(row) {
   const amount=key=>unit(units(statement[key+'_amount']),currency);
   const detail=[`已结算 ${amount('settled')}`,`调整 ${amount('adjustment')}`,`减去已付款 ${amount('paid')}`,
     `未结算 ${amount('unsettled')}`,`同步于 ${date(synced)}（北京时间）`];
-  if(entry.failedAt || entry.fieldObservedAt?.statement)detail.push('本次未读全，沿用上次摘要。');
+  if(entry.value.funds.statement_error==='denied')detail.push('本次无读取权限，沿用上次摘要。');
+  else if(entry.failedAt || entry.value.funds.statement_error)detail.push('本次未读全，沿用上次摘要。');
   const converted=estimate!=null && currency!=='CNY'?note('≈ '+yuan(estimate)):'';
   return `<button type="button" data-money-tip="${e(detail.join('\n'))}"
     aria-label="${e(shopName(shop))} 的在途资金明细，${e(primary)}"><b>${primary}</b>${converted}</button>`;
@@ -288,8 +291,9 @@ export function financePage(scope) {
 const synchronized = (entry,key) => date(entry.fieldObservedAt?.[key] ?? entry.observedAt);
 function subhead(entry,key,label,rows,problem,capped,unitName='条') {
   const recorded = Array.isArray(rows);
-  const retained = recorded && (entry.fieldObservedAt?.[key] || entry.failedAt);
-  const warning = retained?'本次未读全，沿用上次记录':problem==='skipped'?'本次已跳过':problem || entry.failedAt?'本次未读全':'';
+  const retained = recorded && (problem || entry.failedAt);
+  const warning = problem==='denied'?'本次无读取权限'+(recorded?'，沿用上次记录':''):
+    retained?'本次未读全，沿用上次记录':problem==='skipped'?'本次已跳过':problem || entry.failedAt?'本次未读全':'';
   return `<div class="money-detail-title"><h3>${label}</h3>
     ${recorded?note(`共 ${rows.length} ${unitName} · 同步于 ${synchronized(entry,key)}`):''}
     ${warning ? warn(warning) : ''}
@@ -408,7 +412,11 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
     tr.insertAdjacentHTML('afterend',payoutRow(tr.cells.length));
     target=tr.nextElementSibling.querySelector('.money-payouts');
   }
-  if (!entry?.value) {
+  if (!entry?.value || !entry.observedAt) {
+    if(entry?.value && entry.failedAt){
+      target.textContent=financeSyncInfo(row).notices.join('，');
+      return;
+    }
     target.textContent=entry?.failedAt?'本次读取失败，暂无可查看的记录。':'这家店尚未同步该项数据。';
     return;
   }

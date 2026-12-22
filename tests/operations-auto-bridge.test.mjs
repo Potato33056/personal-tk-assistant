@@ -16,6 +16,13 @@ const store=values=>({
   set:async patch=>Object.assign(values,structuredClone(patch)),
   remove:async key=>{delete values[key];}
 });
+const statement={currency:'USD',settled_amount:'80.0000',adjustment_amount:'5.0000',paid_amount:'0.0000',unsettled_amount:'20.0000'};
+const metricValue=async({shop},group,{parts})=>({
+  identity:{shop_name:shop.name,shop_status:2},sps:{sps_score:4},growth:{order_limit:0,novice_status:2},
+  deposit:{deposit_account:{opened:false},deposit_balance:'0',deposit_flows:[],deposit_refunds:[]},
+  funds:{funds:{...(parts?.includes('statement')?{statement}:{}),payouts:[],payouts_since:base-1}},
+  health:{health_score:238},violations:{review_cases:[]}
+})[group];
 function simulation(){
   const state={local:{},session:{},alarm:new Map(),pages:[page(1,sg),page(2,sg),page(3,th)],time:base,allowed:true,reads:[]};
   const event=key=>({addListener:fn=>{state[key]=fn;}});
@@ -25,6 +32,7 @@ function simulation(){
     alarms:{get:async name=>state.alarm.get(name),create:async (name,spec)=>state.alarm.set(name,{...spec,scheduledTime:spec.when??state.time+spec.delayInMinutes*60000}),
       clear:async name=>state.alarm.delete(name),onAlarm:event('onAlarm')},
     webNavigation:{getFrame:async({tabId})=>state.pages.find(p=>p.sender.tab.id===tabId)?.sender},
+    scripting:{executeScript:async({target})=>[{frameId:0,documentId:'doc'+target.tabId,result:null}]},
     storage:{local:store(state.local),session:store(state.session)}
   };
   const bindSeller=async(sender,epoch)=>{
@@ -32,9 +40,9 @@ function simulation(){
     if(!p||!p.shop||p.epoch!==epoch)throw new Error('missing');
     const shop=p.shop;
     const check=async()=>{if(p.shop!==shop)throw Object.assign(new Error('changed'),{scopeChanged:true});};
-    return {tabId:sender.tab.id,documentId:sender.documentId,shop,url:sender.url,assertCurrent:check,assertPage:check};
+    return {tabId:sender.tab.id,documentId:p.sender.documentId,shop,url:p.sender.url,assertCurrent:check,assertPage:check};
   };
-  const deps={chrome,bindSeller,discoverSellers:async()=>state.pages,now:()=>state.time,
+  const deps={chrome,bindSeller,discoverSellers:async()=>state.pages,now:()=>state.time,readMetric:metricValue,
     isMerchant:url=>[sg.origin,th.origin].includes(url),readHealth:async bound=>{
       state.reads.push(bound.shop);
       await state.inRead?.(bound);
@@ -148,6 +156,11 @@ test('direct login to an in-memory service, first binding, lost receipt, restart
   const {fixture}=await import('../operations-service/acceptance-fixture.mjs');
   const service=await fixture(t,{fixtureMode:false});
   const f=simulation(),routes=[],errors=[];
+  const metricReads=[];
+  f.deps.readMetric=async(bound,group,options)=>{
+    metricReads.push(group);
+    return metricValue(bound,group,options);
+  };
   const headers=await service.device();
   const request=async(route,input)=>(await service.request('device/'+route,headers,input)).data;
   await request('health',{enabled:true});
@@ -172,6 +185,8 @@ test('direct login to an in-memory service, first binding, lost receipt, restart
   await until(()=>f.session.operationsAutoStatus?.message.startsWith('最近检查'));
   assert.deepEqual(errors,[]);
   assert.deepEqual(f.reads,[sg]);
+  assert.deepEqual(metricReads,['identity','sps','growth','deposit','funds']);
+  assert.deepEqual((await service.db.query('SELECT summary FROM operations_shops WHERE shop_key=$1',[key])).rows[0].summary.violations.value,{review_cases:[]});
   assert.equal(routes.filter(r=>r==='auto/start').length,2);
   assert.equal(routes.filter(r=>r==='sync/finish').length,1);
   assert.equal(routes.filter(r=>r==='sync/status').length,1);
@@ -204,6 +219,99 @@ test('direct login to an in-memory service, first binding, lost receipt, restart
   assert.equal(f.local.operationsAccountSession,undefined);
   assert.equal(f.alarm.size,0);
   assert.equal(f.session.operationsAutoStatus,undefined);
+});
+
+test('login reads metrics without a product page, reconciles a lost receipt and retries just growth and payouts', {skip},async t=>{
+  locks(t);
+  const {fixture}=await import('../operations-service/acceptance-fixture.mjs');
+  const service=await fixture(t,{fixtureMode:false}),headers=await service.device();
+  const f=simulation(),calls=[],uploads=[],routes=[],errors=[];
+  f.pages=f.pages.slice(0,2);
+  const request=async(route,body)=>(await service.request('device/'+route,headers,body)).data;
+  await request('shops/bind',{shop:sg});
+  await request('health',{enabled:false});
+  const readSummary=async()=>(await service.db.query('SELECT summary FROM operations_shops WHERE shop_key=$1',[key])).rows[0].summary;
+  f.deps.readMetric=async(bound,group,options)=>{
+    calls.push([group,options.parts,bound.independent,bound.sourceUrl]);
+    if(group==='growth'&&f.time===base)throw Error('failed growth');
+    if(group==='funds'&&f.time===base)return {funds:{statement,payouts_error:'failed'}};
+    return metricValue(bound,group,options);
+  };
+  let lost=false,offline=true;
+  t.mock.method(globalThis,'fetch',async(address,options)=>{
+    assert.ok(address.startsWith(origin+'/api/v1/device/'));
+    const route=address.split('/device/')[1],input=options.body&&JSON.parse(options.body);
+    routes.push(route);
+    if(route==='login')return Response.json({username,credential:headers.authorization.slice(7),autoSyncVersion:1});
+    if(route==='summary/status'&&offline)throw new TypeError('offline');
+    if(route==='summary/finish')uploads.push(input);
+    let reply;
+    try{reply=await request(route,input);}catch(error){errors.push(error);throw error;}
+    if(input?.group==='funds'&&!lost){lost=true;throw new TypeError('reply lost');}
+    return Response.json(reply);
+  });
+  const send=f.create();
+  await send({type:'OPERATIONS_LOGIN',origin,username,password:'mock'},app);
+  await until(()=>f.session.operationsAutoStatus?.message.startsWith('最近检查'));
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(calls.map(([group])=>group),['identity','sps','growth','deposit','funds']);
+  assert.deepEqual(calls[3][1],['deposit','deposit_flows','deposit_refunds']);
+  assert.deepEqual(calls[4][1],['statement','payouts']);
+  assert.equal(f.alarm.get(dueAlarm).scheduledTime,base+300000);
+  const pending=Object.keys(f.local).find(k=>k.startsWith('operationsMetricPending:'));
+  assert.deepEqual(Object.keys(f.local[pending]).sort(),['group','sequence']);
+  assert.match(f.session.operationsAutoStatus.message,/待核对/);
+  const first=await readSummary();
+  assert.equal(first.count,undefined);
+  assert.equal(first.growth.failedAt,base);
+  assert.deepEqual(first.funds.value.funds,{statement,payouts_error:'failed'});
+  const advance=ms=>{f.time+=ms;service.advance(ms);};
+  advance(240000);
+  f.create();
+  await f.startup();
+  assert.equal(routes.filter(r=>r==='auto/start').length,1);
+  offline=false;
+  await f.startup();
+  assert.equal(f.local[pending],undefined);
+  assert.equal(calls.length,5);
+  advance(60000);
+  f.alarm.delete(dueAlarm);
+  await f.onAlarm({name:dueAlarm});
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(calls.slice(5).map(x=>x.slice(0,2)),[['growth',undefined],['funds',['payouts']]]);
+  assert.ok(calls.every(([, ,independent,sourceUrl])=>independent&&sourceUrl===undefined));
+  assert.equal(uploads.length,7);
+  assert.ok(!routes.some(route=>route.startsWith('products/')||route.startsWith('sync/')||route==='summary/start'));
+  const last=await readSummary();
+  assert.deepEqual(last.funds.value.funds,{statement,payouts:[],payouts_since:base-1});
+  assert.equal(last.funds.fieldObservedAt.statement,base);
+  assert.equal(last.growth.value.order_limit,0);
+  assert.equal(last.growth.observedAt,f.time);
+  assert.equal(f.alarm.get(dueAlarm).scheduledTime,base+15*3600000);
+});
+
+test('per-item denial continues, authentication or throttling stops the remaining work without losing a confirmed statement',async()=>{
+  for(const [flags,retry] of [[{merchantStatus:403,productReadMessage:'denied'},'denied'],[{manualVerification:true},'blocked'],
+    [{merchantStatus:401,productReadMessage:'login'},'blocked'],[{rateLimited:true},'limited']]){
+    const f=simulation(),connection={origin,username,credential:'device'},calls=[],updates=[];
+    const controller=createAutoSync({...f.deps,storedSession:async()=>connection,
+      observeSeller:(_,sender,epoch)=>f.deps.bindSeller(sender,epoch),checkReceipt:async()=>{},
+      request:async(_,route,input)=>{
+        if(route==='auto/start')return {autoId:'grant',healthEnabled:false,healthAllowed:true,productEnabled:true,
+          metricVersion:1,financeVersion:1,metricSequence:1,metricDue:['statement','payouts','health'],expiresAt:base+3600000};
+        updates.push(input);
+        return {saved:true};
+      },readMetric:async(_,group)=>{
+        calls.push(group);
+        if(group==='funds')throw Object.assign(Error('partial'),flags,{partialValue:{funds:{statement,payouts_error:'failed'}}});
+        return {health_score:110};
+      },readProducts:async()=>{calls.push('products');return {status:'completed'};}});
+    await controller.scan(connection,{page:f.pages[0]});
+    assert.deepEqual(calls,retry==='denied'?['funds','health','products']:['funds']);
+    assert.deepEqual(updates[0].value.funds.statement,statement);
+    assert.equal(updates[0].retry,retry);
+    assert.equal(updates.at(-1).retry,retry==='denied'?undefined:retry);
+  }
 });
 
 test('opening a new session, seller switch and a revoked origin all stop the old upload',async t=>{

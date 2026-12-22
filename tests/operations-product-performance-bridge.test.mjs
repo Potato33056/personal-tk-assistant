@@ -1,0 +1,191 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {productPerformance} from '../src/operations-product-performance.js';
+import {createAutoSync,dueAlarm} from '../src/operations-auto-sync.js';
+import {operationsShopKey} from '../src/operations-model.js';
+import {productMetricKeys,recentProductDates} from '../src/operations-product-values.js';
+
+const shop={bindingKey:'789TH',sellerId:'9007199254740993234',region:'TH',origin:'https://seller-th.tiktok.com'};
+const key=operationsShopKey(shop);
+const connection={origin:'https://operations.invalid',username:'tester',credential:'opaque'};
+const base=Date.UTC(2026,11,15);
+const store=entries=>({
+  get:async k=>({[k]:structuredClone(entries[k])}),
+  set:async patch=>Object.assign(entries,structuredClone(patch)),
+  remove:async k=>{delete entries[k];}
+});
+function setup(){
+  const f={at:base,local:{},session:{},alarms:new Map(),active:true};
+  const check=async()=>{if(!f.active)throw Object.assign(Error('changed'),{scopeChanged:true});};
+  const bound={shop,tabId:1,documentId:'seller-doc',url:shop.origin+'/home',assertPage:check,assertCurrent:check};
+  const chrome={permissions:{contains:async()=>true},
+    alarms:{get:async k=>f.alarms.get(k),create:async(k,{when})=>f.alarms.set(k,{scheduledTime:when})},
+    webNavigation:{getFrame:async()=>({documentId:bound.documentId,url:bound.url})},
+    scripting:{executeScript:async()=>[{documentId:bound.documentId,frameId:0,result:null}]},
+    storage:{local:store(f.local),session:store(f.session)}};
+  return Object.assign(f,{bound,chrome,connection,now:()=>f.at,pace:async()=>{}});
+}
+
+test('performance reads verified IDs in bounded batches and follows only consistent pages',async()=>{
+  const f=setup(),ids=Array.from({length:101},(_,i)=>String(9007199254740993000n+BigInt(i)));
+  const reads=[],writes=[];
+  const job=productPerformance({...f,request:async(_,route,body)=>{
+    if(route==='products/performance-ids')return {sequence:3,product_ids:ids};
+    writes.push(body);
+    return {saved:true,partial:true};
+  },read:async options=>{
+    const {metricsPage:page,metricsProductIds:batch}=options;
+    reads.push([batch.length,page,options.dateRange]);
+    const pages=batch.length===1?1:2;
+    f.at+=86400000;
+    return {ok:true,data:{page,totalPages:pages,complete:page===pages-1,stats:batch.slice(page*50,page*50+50)
+      .map(id=>[id,{pv:0,order_cnt:'1',video_ctr:0,gmv:{amount:'1.0100',currency:'thb',other:'private'},buyer:'private'}])}};
+  }});
+  assert.equal((await job.run('ticket')).status,'performancePartial');
+  const range=recentProductDates(7,base);
+  assert.deepEqual(reads,[[100,0,range],[100,1,range],[1,0,range]]);
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].observedAt,base);
+  assert.deepEqual(writes[0].items.map(row=>row.product_id),ids);
+  assert.deepEqual(writes[0].items[0].stats,{pv:0,order_cnt:1,video_ctr:0,gmv:{amount:'1.0100',currency:'THB'}});
+  assert.doesNotMatch(JSON.stringify(writes),/private|opaque/);
+  assert.deepEqual(f.local,{});
+});
+
+test('a bad page never publishes a subset and navigation discards the pending observation',async()=>{
+  for(const [mode,expected] of [['duplicate','performanceFailed'],['foreign','performanceFailed'],['drift','performanceFailed'],
+    ['empty','performanceFailed'],['switched',null],['429','limited'],['verification','blocked'],['403','denied'],['401','blocked']]){
+    const f=setup(),writes=[];
+    const job=productPerformance({...f,request:async(_,route,body)=>{
+      if(route.endsWith('-ids'))return {sequence:42,product_ids:['1','2']};
+      writes.push(body);
+      return {saved:true};
+    },read:async({metricsPage:page})=>{
+      if(!page)return {ok:true,data:{page,complete:false,totalPages:2,stats:[['1',{pv:12}]]}};
+      if(mode==='switched')f.active=false;
+      if(mode==='429')return {ok:false,rateLimited:true};
+      if(mode==='verification')return {ok:false,manualVerification:true};
+      if(mode==='401'||mode==='403')return {ok:false,merchantStatus:Number(mode),readBlocked:true};
+      const id=mode==='duplicate'?'1':mode==='foreign'?'3':'2';
+      return {ok:true,data:{page,complete:mode!=='drift',totalPages:mode==='drift'?3:2,stats:mode==='empty'?[]:[[id,{pv:11}]]}};
+    }});
+    if(!expected){
+      await assert.rejects(job.run('ticket'),{scopeChanged:true});
+      assert.deepEqual(writes,[]);
+    }else{
+      assert.equal((await job.run('ticket')).status,expected,mode);
+      assert.equal(writes.length,1);
+      assert.equal(writes[0].failed,true);
+      assert.equal(writes[0].items,undefined);
+      assert.equal(writes[0].retry,expected==='performanceFailed'?undefined:expected);
+    }
+  }
+});
+
+test('a definite size rejection records only the failure, while ambiguous delivery only reads the receipt',async()=>{
+  for(const code of [413,502]){
+    const f=setup(),calls=[];
+    const job=productPerformance({...f,request:async(_,route,body)=>{
+      if(route.endsWith('-ids'))return {sequence:5,product_ids:['123']};
+      calls.push([route,body]);
+      if(body.items)throw Object.assign(Error('transport'),{status:code});
+      return {saved:true};
+    },read:async()=>({ok:true,data:{page:0,complete:true,totalPages:1,stats:[['123',{pv:0}]]}})});
+    assert.equal((await job.run('round')).status,code===413?'performanceFailed':'performance');
+    assert.equal(calls.length,2);
+    assert.equal(calls[1][0],code===413?'products/performance':'products/performance-status');
+    assert.equal(calls[1][1].failed,code===413?true:undefined);
+    assert.equal(calls[1][1].items,undefined);
+    assert.deepEqual(f.local,{});
+  }
+});
+
+const requireService=createRequire(new URL('../operations-service/package.json',import.meta.url));
+let skip=false;
+try{for(const pkg of ['pg','@electric-sql/pglite'])requireService.resolve(pkg);}
+catch(error){if(error.code!=='MODULE_NOT_FOUND')throw error;skip='Requires operations-service dependencies';}
+
+test('authorized scheduler through merchant adapters and in-memory service to the website, retry and recover without rereading catalog',{skip},async t=>{
+  const {fixture}=await import('../operations-service/acceptance-fixture.mjs');
+  const service=await fixture(t,{fixtureMode:false});
+  const headers=await service.device(),web=await service.website();
+  const f=setup(),calls=[],errors=[],routes=[];
+  const advance=ms=>{service.advance(ms);f.at+=ms;};
+  const request=async(_,route,input)=>{
+    routes.push(route);
+    if(route==='products/performance-status'&&offline)throw TypeError('offline');
+    let answer;
+    try{answer=(await service.request('device/'+route,headers,input)).data;}
+    catch(error){errors.push(error.message);throw error;}
+    if(route==='products/performance'&&input.items&&offline)throw TypeError('lost reply');
+    return answer;
+  };
+  const readWebsite=async()=>(await service.request('products',web,{page:'products',tab:'all',shop:key})).data;
+  const product_id='9007199254740993456';
+  const stats=Object.fromEntries(productMetricKeys.map(k=>[k,k.endsWith('gmv')?{amount:'345.6700',currency:'THB'}:
+    /_(ctr|cvr)$/.test(k)?0.25:0]));
+  let offline=true;
+  const send=(route,body)=>request(connection,route,body);
+  await send('shops/bind',{shop});
+  await send('product-flags',{name:'product_auto_sync_enabled',enabled:true});
+  await send('health',{enabled:false});
+  t.mock.method(globalThis,'fetch',async(address,init)=>{
+    const url=new URL(address);
+    calls.push(url.pathname);
+    if(url.origin!==shop.origin){errors.push(url.origin);throw Error('unrecognized origin');}
+    if(url.pathname.endsWith('/seller/common/get'))return Response.json({code:0,data:{seller:{
+      seller_id:shop.sellerId,shop_region:shop.region,seller_type:2}}});
+    if(url.pathname.endsWith('/product/local/products/list'))return Response.json({code:0,data:{
+      total_product_count:1,page_size:50,products:[{product_id,product_name:'模拟商品',product_status:2,total_available_stock:0,
+      price_range:{min_sale_price:'12.00',max_sale_price:'12.00',min_promotion_price:'9.00',max_promotion_price:'9.00',currency:'THB'},
+      effective_promotions:[{promotion_name:'模拟促销',promotion_id:'52',private:'private'}]}]}});
+    if(url.pathname.endsWith('/insights/seller/ttp/product/list')){
+      if(f.at===base)return Response.json({code:0,data:{}});
+      const query=JSON.parse(init.body).request;
+      if(query.filter.product_ids.join()!==product_id)errors.push('filter');
+      return Response.json({code:0,data:{items:[{meta:{product_id},stats:{...stats,extra:'private'}}]}});
+    }
+    errors.push(url.pathname);
+    throw Error('unexpected');
+  });
+  const scan=()=>createAutoSync({...f,request,storedSession:async()=>connection,checkReceipt:async()=>{},
+    readMetric:async(_,group)=>({identity:{shop_name:'测试店'},growth:{order_limit:0},sps:{sps_score:0},
+      deposit:{deposit_account:{opened:false},deposit_balance:'0',deposit_flows:[],deposit_refunds:[]},
+      funds:{funds:{payouts:[],payouts_since:base-1,statement:{currency:'THB',settled_amount:'1.0000',
+        adjustment_amount:'0.0000',paid_amount:'1.0000',unsettled_amount:'0.0000'}}}})[group]
+  }).scan(connection,{bound:f.bound});
+  await scan();
+  assert.deepEqual(errors,[]);
+  assert.match(f.session.operationsAutoStatus.message,/商品经营读取失败/);
+  assert.equal(f.alarms.get(dueAlarm).scheduledTime,base+300000);
+  const before=await readWebsite();
+  assert.equal(before.visible[0].offer.stock,0);
+  assert.equal(before.visible[0].offer.promotions[0].promotion_name,'模拟促销');
+  assert.equal(before.visible[0].performance,undefined);
+  advance(240000);
+  await scan();
+  assert.equal(routes.filter(x=>x==='products/performance').length,1);
+  advance(60000);
+  f.alarms.delete(dueAlarm);
+  await scan();
+  assert.match(f.session.operationsAutoStatus.message,/待核对/);
+  const pending=Object.keys(f.local).find(k=>k.startsWith('operationsPerformancePending:'));
+  assert.deepEqual(Object.keys(f.local[pending]).sort(),['autoId','sequence']);
+  offline=false;
+  await scan();
+  assert.deepEqual(errors,[]);
+  assert.equal(f.local[pending],undefined);
+  assert.equal(routes.filter(x=>x==='products/performance-status').length,2);
+  assert.equal(routes.filter(x=>x==='products/performance').length,2);
+  assert.equal(calls.filter(x=>x.endsWith('/product/local/products/list')).length,1);
+  assert.equal(calls.filter(x=>x.endsWith('/insights/seller/ttp/product/list')).length,2);
+  const page=await readWebsite();
+  const row=page.visible[0];
+  assert.equal(row.product_id,product_id);
+  assert.deepEqual(row.performance.stats,stats);
+  assert.deepEqual(row.performance.dateRange,recentProductDates(7,f.at));
+  assert.equal(row.performance.observedAt,f.at);
+  assert.equal(row.offerObservedAt,base);
+  assert.doesNotMatch(JSON.stringify(page),/private|deviceDigest|opaque|autoId|sync_key/);
+});

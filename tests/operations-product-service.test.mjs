@@ -486,3 +486,187 @@ test('159–174 owner keywords, risk signals, read scopes and revocation use sep
   assert.equal((await risks()).enabled,false);
   assert.equal((await db.query('SELECT * FROM operations_products')).rows.length,2);
 });
+
+async function analytics(t) {
+  const f=await setup(t);
+  const products=[product(0),product(1)];
+  const enable=enabled=>f.send('product-flags',{name:'product_auto_sync_enabled',enabled});
+  await enable(true);
+  let at=startTime;
+  const advance=ms=>{f.advance(ms);at+=ms;};
+  const catalog=async(items=products)=>{
+    const task=await f.start(items.length);
+    await f.upload(task,items);
+    await f.complete(task,items);
+    return task.sequence;
+  };
+  const begin=(device,options)=>f.send('auto/start',{shop,performanceVersion:1,...options},200,device);
+  const ids=(grant,device,status=200)=>f.send('products/performance-ids',{...scope,autoId:grant.autoId},status,device);
+  const submit=(packet,status=200,device)=>f.send('products/performance',packet,status,device);
+  const release=(grant,device)=>f.send('auto/finish',{key:scope.key,autoId:grant.autoId},200,device);
+  const receipt=({autoId,sequence},device)=>f.send('products/performance-status',{...scope,autoId,sequence},200,device);
+  const ticket=async(grant,device)=>{
+    const {sequence,product_ids}=await ids(grant,device);
+    assert.deepEqual(product_ids,products.map(p=>p.product_id));
+    const dateRange=[at-7*24*hour,at].map(stamp=>new Date(stamp).toISOString().slice(0,10));
+    return {...scope,autoId:grant.autoId,sequence,observedAt:at,timeZone:'UTC',dateRange};
+  };
+  return {...f,products,enable,advance,catalog,begin,ids,submit,release,receipt,ticket};
+}
+
+test('product insights backfill an existing catalog during its 20-hour window and survive a lost write receipt',{skip},async t=>{
+  const {products,send,b,stored,catalog,begin,ticket,receipt,submit,release,restart}=await analytics(t);
+  const offer={stock:0,currency:'USD',min_promotion_price:'0.0000',max_promotion_price:'7.10',
+    promotions:[{promotion_id:'987',promotion_name:'活动'}]};
+  const sequence=await catalog([{...products[0],offer:{...offer,secret:'hidden'},offerObservedAt:123},products[1]]);
+  assert.equal((await send('auto/start',{shop})).skipped,'interval');
+  const grant=await begin();
+  assert.equal(grant.productEnabled,false);
+  assert.equal(grant.performanceEnabled,true);
+  const details=await ticket(grant);
+  assert.equal(details.sequence,sequence);
+  const stats={pv:0,order_cnt:3,gmv:{amount:'19.0000',currency:'USD'},product_card_ctr:0.125};
+  const items=[{product_id:products[0].product_id,stats:{...stats,secret:'hidden'}},{product_id:products[1].product_id,stats:{}}];
+  const input={...details,items};
+  assert.deepEqual(await receipt(details),{saved:false});
+  const result={saved:true,partial:true,nextSyncAt:startTime+20*hour};
+  assert.deepEqual(await submit(input),result);
+  assert.deepEqual(await submit(input),result);
+  await submit({...input,items:items.toReversed()},409);
+  const [first,second]=await stored();
+  assert.deepEqual(first.item.offer,offer);
+  assert.equal(first.item.offerObservedAt,startTime);
+  assert.equal(second.item.offer,undefined);
+  assert.deepEqual(first.performance,{bindingKey:scope.bindingKey,dateRange:details.dateRange,timeZone:'UTC',observedAt:startTime,stats});
+  assert.deepEqual(second.performance.stats,{});
+  assert.equal((await release(grant)).nextSyncAt,startTime+20*hour);
+  await restart();
+  assert.deepEqual(await receipt(details),result);
+  assert.deepEqual(await receipt(details,b),{saved:false});
+  assert.equal((await begin(b)).skipped,'interval');
+  assert.doesNotMatch(JSON.stringify(await send('overview')),/timeZone|secret|performance|autoId|deviceDigest/);
+});
+
+test('product insight writes require an exact current inventory, browser calendar and live device grant',{skip},async t=>{
+  const {products,send,b,web,stored,catalog,begin,ids,ticket,submit,enable,request}=await analytics(t);
+  await catalog();
+  const grant=await begin();
+  await ids(grant,b,409);
+  const details=await ticket(grant);
+  const items=products.map(({product_id})=>({product_id,stats:{unit_sold_cnt:1}}));
+  const body={...details,items};
+  for(const invalid of [
+    {sequence:body.sequence+1},{timeZone:'unknown'},{dateRange:['2026-12-07','2026-12-15']},
+    {timeZone:'America/Los_Angeles'},{dateRange:['2026-12-07','2026-12-14']},{items:[items[0]]},
+    {items:[items[0],items[0]]},{items:[items[0],{...items[1],product_id:'345'}]},
+    {items:[items[0],{product_id:items[1].product_id}]},{failed:true},{retry:'limited'}
+  ])await submit({...body,...invalid},400);
+  await submit(body,409,b);
+  assert.equal((await submit({...body,bindingKey:'123MY'})).skip,'unbound');
+  assert.ok((await stored()).every(row=>row.performance===null));
+  await enable(false);
+  assert.equal((await submit(body)).skip,'disabled');
+  await enable(true);
+  await submit(body,409);
+  const active=await begin();
+  const refreshed=await ticket(active);
+  const {bindingKey,revision}=(await send('overview')).bindings[0];
+  await request('shops/shelve',web,{bindingKey,revision,shelved:true});
+  await submit({...refreshed,items},409);
+  assert.equal((await begin()).skipped,'shelved');
+});
+
+test('retry only product insights after errors, retain the old period on failure or a valid empty result',{skip},async t=>{
+  const {products,b,stored,advance,catalog,begin,ticket,submit,release,restart}=await analytics(t);
+  await catalog();
+  const initial=await begin();
+  const details=await ticket(initial);
+  const items=products.map(({product_id})=>({product_id,stats:{pv:0}}));
+  assert.equal((await submit({...details,items})).saved,true);
+  await release(initial);
+  const first=await stored();
+  advance(20*hour);
+  await catalog();
+  let at=startTime+20*hour;
+  for(const wait of [5,15,30,60,60]){
+    const grant=await begin(b);
+    assert.equal(grant.productEnabled,false);
+    const task=await ticket(grant,b);
+    const result=await submit({...task,failed:true},200,b);
+    at+=wait*60000;
+    assert.deepEqual(result,{saved:true,partial:true,nextSyncAt:at});
+    assert.equal((await release(grant,b)).nextSyncAt,at);
+    advance(wait*60000-1);
+    assert.equal((await begin()).skipped,'interval');
+    advance(1);
+  }
+  await restart();
+  const retry=await begin();
+  const packet=await ticket(retry);
+  assert.equal((await submit({...packet,items:items.map(row=>({...row,stats:{}}))})).partial,true);
+  await release(retry);
+  const last=await stored();
+  assert.deepEqual(last.map(row=>row.performance),first.map(row=>row.performance));
+  assert.equal((await begin()).skipped,'interval');
+});
+
+test('empty and oversized shops cannot backfill a stale catalog or schedule five-minute insight loops',{skip},async t=>{
+  const {begin,ids,release,send,advance}=await analytics(t);
+  let at=startTime;
+  for(const count of [0,10000]){
+    const grant=await begin();
+    const {autoId}=grant;
+    assert.equal(grant.performanceEnabled,true);
+    const {sequence}=await send('summary/start',{shop,autoId,observedAt:at,productVersion:1});
+    await send('summary/finish',{key:scope.key,sequence,observedAt:at,group:'count',value:{count}});
+    assert.equal((await ids(grant)).skip,count?'too_many':'empty');
+    assert.equal((await release(grant)).nextSyncAt,at+6*hour);
+    advance(5*60000);
+    assert.equal((await begin()).skipped,'interval');
+    advance(6*hour-5*60000);
+    at+=6*hour;
+  }
+});
+
+test('insight throttling and merchant challenges survive restarts, and date validation uses the observed local day',{skip},async t=>{
+  const {advance,catalog,begin,ticket,submit,release,products,b,restart}=await analytics(t);
+  await catalog();
+  const first=await begin();
+  const limited=await submit({...await ticket(first),failed:true,retry:'limited'});
+  assert.equal(limited.nextSyncAt,startTime+hour);
+  await release(first);
+  advance(hour-1);
+  await restart();
+  assert.equal((await begin(b,{resumeMetrics:true})).skipped,'limited');
+  advance(1);
+  const active=await begin(b);
+  const blocked=await submit({...await ticket(active,b),failed:true,retry:'blocked'},200,b);
+  assert.equal(blocked.nextSyncAt,undefined);
+  assert.equal((await release(active,b)).blocked,true);
+  advance(hour);
+  assert.equal((await begin()).skipped,'blocked');
+  const restored=await begin(undefined,{resumeMetrics:true});
+  const packet=await ticket(restored);
+  const items=products.map(({product_id})=>({product_id,stats:{pv:0}}));
+  const data={...packet,items,timeZone:'America/Los_Angeles',dateRange:['2026-12-07','2026-12-14']};
+  assert.equal((await submit(data)).saved,true);
+  assert.equal((await release(restored)).nextSyncAt,startTime+20*hour);
+});
+
+test('a revoked binding cannot consume insights or revive the old ticket through a later rebind',{skip},async t=>{
+  const {catalog,begin,ticket,submit,send}=await analytics(t);
+  await catalog();
+  const grant=await begin();
+  const packet=await ticket(grant);
+  const {bindings:[{bindingKey,revision}]}=await send('overview');
+  await send('shops/unbind',{bindingKey,revision});
+  assert.equal((await submit({...packet,failed:true})).skip,'unbound');
+  const newShop={...shop,bindingKey:'987654321SG'};
+  await send('shops/bind',{shop:newShop},409);
+  assert.equal((await begin()).skipped,'unbound');
+  assert.equal((await begin(undefined,{shop:newShop})).skipped,'unbound');
+  const {rebind}=await send('shops/status',{shop,reconnect:true});
+  await send('shops/bind',{shop,rebindTicket:rebind.ticket});
+  await submit({...packet,failed:true},409);
+  assert.notEqual((await begin()).autoId,grant.autoId);
+});

@@ -1,6 +1,8 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {PRODUCT_FP_ALGO,productImageAddress} from '../src/operations-product-fingerprint.js';
 import {liveAuto,productWindow as allowed} from './auto-sync.mjs';
+import {normalizeProductOffer} from '../src/operations-product-values.js';
+import {productPerformance} from './product-performance.mjs';
 
 export const productSchema=`
   ALTER TABLE operations_owner ADD COLUMN IF NOT EXISTS product_auto_sync_enabled boolean NOT NULL DEFAULT false;
@@ -26,6 +28,7 @@ export const productSchema=`
     shop_key text REFERENCES operations_shops(shop_key), product_id text NOT NULL,
     item jsonb NOT NULL, removed boolean NOT NULL DEFAULT false, PRIMARY KEY(shop_key,product_id)
   );
+  ALTER TABLE operations_products ADD COLUMN IF NOT EXISTS performance jsonb;
   CREATE TABLE IF NOT EXISTS operations_product_evidence (
     shop_key text REFERENCES operations_shops(shop_key), product_id text NOT NULL, evidence jsonb NOT NULL,
     PRIMARY KEY(shop_key,product_id)
@@ -65,8 +68,8 @@ export async function productFlags(tx,patch) {
     if(!patch || typeof patch.name!=='string' || !Object.hasOwn(fields,patch.name) || typeof patch.enabled!=='boolean')invalid();
     await tx.query(`UPDATE operations_owner SET ${fields[patch.name]}=$1 WHERE singleton=1`,[patch.enabled]);
     if(patch.name==='product_auto_sync_enabled' && !patch.enabled){
-      await tx.query(`UPDATE operations_shops SET auto_sync=CASE WHEN auto_sync->>'healthEnabled'='true'
-        THEN auto_sync-'productEnabled' END WHERE auto_sync IS NOT NULL`);
+      await tx.query(`UPDATE operations_shops SET auto_sync=CASE WHEN auto_sync->>'healthEnabled'='true' OR auto_sync->>'metricEnabled'='true'
+        THEN auto_sync-'productEnabled'-'performanceEnabled' END WHERE auto_sync IS NOT NULL`);
       await tx.query('UPDATE operations_product_runs SET cancelled=true WHERE silent AND completed_at IS NULL');
     }
   }
@@ -97,6 +100,8 @@ export function cleanProduct(input) {
     product_status:integer(input.product_status??0),
     create_time:integer(input.create_time??0),update_time:integer(input.update_time??0)
   };
+  const offer=normalizeProductOffer(input.offer);
+  if(Object.keys(offer).length)item.offer=offer;
   if(input.image_fp!=null) {
     const valid=s=>typeof s==='string' && /^[0-9a-f]{16}$/.test(s);
     if(!item.image_url || input.fp_algo!==PRODUCT_FP_ALGO || typeof input.image_low_info!=='boolean' ||
@@ -112,7 +117,7 @@ async function checkSite(tx,key,binding,revision) {
     JOIN operations_binding_sites l USING(binding_key) WHERE l.shop_key=$1 AND NOT b.revoked FOR SHARE OF b`,[key]);
   if(grants.rows.length!==1||grants.rows[0].binding_key!==binding)return null;
   if(revision!==undefined&&grants.rows[0].revision!==revision)return null;
-  return (await tx.query(`SELECT seller_id,summary->'count' AS count,summary_request,auto_sync FROM operations_shops
+  return (await tx.query(`SELECT seller_id,summary->'count' AS count,summary_request,auto_sync,metric_sync FROM operations_shops
     WHERE shop_key=$1 FOR UPDATE`,[key])).rows[0];
 }
 
@@ -159,7 +164,7 @@ async function begin(tx,input,run,at,deviceDigest,total,autoId) {
   const delay=allowed(run,at);
   if(delay.skip)return delay;
   const last=run?.last_complete;
-  const since=last&&input.supports_incremental===true?Number(run.since_update_time):0;
+  const since=last&&run.binding_key===bindingKey&&input.supports_incremental===true?Number(run.since_update_time):0;
   // Failed rounds fall back to full so an older timestamp on a new ID can recover.
   const mode=since>0 && run?.completed_at ? 'incremental':'full';
   if(run) {
@@ -217,9 +222,10 @@ async function complete(tx,run,ids,at) {
   // The database only marks missing products after validating the entire set.
   // This transaction never issues a merchant update or removes a retained row.
   await tx.query(`INSERT INTO operations_products (shop_key,product_id,item,removed)
-    SELECT $1,entry->>'product_id',entry,false FROM operations_product_batches,
+    SELECT $1,entry->>'product_id',CASE WHEN entry ? 'offer'
+      THEN entry || jsonb_build_object('offerObservedAt',$3::bigint) ELSE entry END,false FROM operations_product_batches,
       LATERAL jsonb_array_elements(items) entry WHERE sync_key=$2
-    ON CONFLICT(shop_key,product_id) DO UPDATE SET item=excluded.item,removed=false`,[key,run.sync_key]);
+    ON CONFLICT(shop_key,product_id) DO UPDATE SET item=excluded.item,removed=false`,[key,run.sync_key,run.started_at]);
   const {rows:[totals]}=await tx.query(`WITH delta AS (
       SELECT p.product_id, live.id IS NULL AS absent FROM operations_products p
       LEFT JOIN unnest($2::text[]) live(id) ON live.id=p.product_id
@@ -255,7 +261,7 @@ export async function productSync(tx,action,input,deviceDigest,now) {
 
 async function syncWithGrant(tx,action,input,deviceDigest,now) {
   const {key,bindingKey,sequence,sync_key:syncKey}=input;
-  if(action==='preflight' || action==='begin'&&input.silent===true) {
+  if(action==='preflight'||action==='performance-ids'||action==='performance'||action==='begin'&&input.silent===true) {
     const {rows:[flags]}=await tx.query('SELECT product_auto_sync_enabled FROM operations_owner WHERE singleton=1 FOR SHARE');
     if(!flags.product_auto_sync_enabled)return {skip:'disabled'};
   }
@@ -263,6 +269,7 @@ async function syncWithGrant(tx,action,input,deviceDigest,now) {
   if(!site)return {skip:'unbound'};
   const run=(await tx.query('SELECT * FROM operations_product_runs WHERE shop_key=$1 FOR UPDATE',[key])).rows[0];
   const at=now();
+  if(action.startsWith('performance'))return productPerformance(tx,action,input,site,run,deviceDigest,at);
   if(action==='preflight') {
     if(input.autoId!==undefined&&!liveAuto(site.auto_sync,input.autoId,deviceDigest,at,'productEnabled',bindingKey))
       return {skip:'unbound'};

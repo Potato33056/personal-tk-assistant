@@ -93,5 +93,6 @@ test('seller page resumes after offline, freeze and history restoration with the
   await flush();
   assert.deepEqual(observations(),[7,7,8,14]);
   assert.ok(!dom.includes('iframe'));
+  assert.equal(messages.filter(m=>m.type==='OPERATIONS_AUTO'&&m.resumeMetrics).length,1);
   assert.deepEqual([...new Set(messages.map(m=>m.type))],['GET_PAGE_TOOLS','OPERATIONS_AUTO','PAGE_CONTEXT_CHANGED']);
 });

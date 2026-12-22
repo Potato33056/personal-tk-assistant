@@ -44,12 +44,12 @@ function fake(endpoint) {
   throw new Error('Unexpected endpoint ' + path);
 }
 const ok = data => ({code:0,data});
-function run(group, fixture = () => undefined, overrides = {}) {
+function run(group, fixture = () => undefined, overrides = {}, parts) {
   const calls = [];
   let ticks = 0;
-  const result = readShopMetric({...bound,...overrides},group,{now:()=>now,financeVersion:1,
+  const result = readShopMetric({...bound,...overrides},group,{now:()=>now,financeVersion:1,parts,
     pace:async()=>ticks++,readInPage:async (page,spec)=>{
-      assert.equal(page,url);
+      assert.equal(page,overrides.url ?? url);
       const {pathname:path,searchParams:q} = new URL(spec.url);
       assert.equal(new URL(spec.url).origin,origin);
       calls.push(spec);
@@ -63,6 +63,124 @@ function run(group, fixture = () => undefined, overrides = {}) {
     }});
   return {calls,result};
 }
+
+const independent = {independent:true,url:origin+'/home',sourceUrl:undefined};
+const paths = calls => calls.map(call => new URL(call.url).pathname.split('/').slice(-2).join('/'));
+
+test('independent deposit retries revalidate the passport and account, reading only requested lists', async()=>{
+  for (const [part, sequence] of [
+    ['deposit', []], ['deposit_flows',['flow/list','flow/list']], ['deposit_refunds',['order/list']]
+  ]) {
+    const {calls,result} = run('deposit',undefined,independent,[part]);
+    const value = await result;
+    assert.deepEqual(paths(calls),['common/get','v2/','account/get',...sequence]);
+    assert.equal(value.deposit_balance,'1200.0900');
+    assert.equal('deposit_flows' in value, part==='deposit_flows');
+    assert.equal('deposit_refunds' in value, part==='deposit_refunds');
+    assert.equal('flows_error' in value.deposit_account,false);
+    assert.equal('refunds_error' in value.deposit_account,false);
+  }
+  const retry = run('deposit', path => path.endsWith('account/get') ? {opened:false} : undefined,
+    independent,['deposit_refunds']);
+  const value = await retry.result;
+  assert.deepEqual(paths(retry.calls),['common/get','v2/','account/get']);
+  assert.deepEqual([value.deposit_flows,value.deposit_refunds],[[],[]]);
+});
+
+test('independent statement and payout retries make disjoint queries and omit untouched fields', async()=>{
+  const statement = run('funds',undefined,independent,['statement']);
+  assert.deepEqual(Object.keys((await statement.result).funds),['statement']);
+  assert.deepEqual(paths(statement.calls),['common/get','order/list','order/list','list/detail','stat/info']);
+  const payments = run('funds',undefined,independent,['payouts']);
+  assert.deepEqual(Object.keys((await payments.result).funds),['payouts','payouts_since']);
+  assert.deepEqual(paths(payments.calls),['common/get','payment/list']);
+  for (const part of ['statement','payouts']) {
+    const retry = run('funds', path => path.includes('/pay/') ? new Error('offline') : undefined, independent,[part]);
+    await assert.rejects(retry.result,/offline/);
+    assert.equal(retry.calls.length,2);
+  }
+  for (const parts of [[],['deposit'],['payouts','payouts'],'statement',null]) {
+    const bad = run('funds',undefined,independent,parts);
+    await assert.rejects(bad.result,/分项/);
+    assert.equal(bad.calls.length,0);
+  }
+});
+
+test('independent interruptions preserve verified partial values, stop requests and never leak the previous document', async()=>{
+  for (const [issue,flag,reason] of [
+    [{statusCode:429},'rateLimited','limited'],
+    [{statusCode:401},'merchantDenied','failed'],
+    [Object.assign(new Error('verify'),{manualVerification:true}),'manualVerification','failed']
+  ]) {
+    const deposit = run('deposit', path => path.endsWith('flow/list') ? issue : undefined, independent);
+    await assert.rejects(deposit.result,error=>{
+      assert.equal(error[flag],true);
+      assert.equal(error.partialValue.deposit_balance,'1200.0900');
+      assert.equal(error.partialValue.deposit_account.flows_error,reason);
+      assert.equal(error.partialValue.deposit_account.refunds_error,'skipped');
+      return true;
+    });
+    assert.deepEqual(paths(deposit.calls),['common/get','v2/','account/get','flow/list']);
+    const payment = run('funds', path => path.endsWith('payment/list') ? issue : undefined, independent);
+    await assert.rejects(payment.result,error=>{
+      assert.equal(error[flag],true);
+      assert.ok(error.partialValue.funds.statement);
+      assert.equal(error.partialValue.funds.payouts_error,reason);
+      return true;
+    });
+  }
+  let switched = false;
+  const stale = run('deposit',path=>{
+    if (path.endsWith('refund/order/list')) { switched=true; return {statusCode:429}; }
+  },{...independent,assertPage:()=>{if(switched)throw Object.assign(new Error('stale'),{scopeChanged:true});}});
+  await assert.rejects(stale.result,error=>error.scopeChanged && !error.partialValue);
+});
+
+test('merchant 403 belongs to its own finance item, including two failed items with different causes', async()=>{
+  const denied = {statusCode:403};
+  const flow = await run('deposit',path=>path.endsWith('flow/list') ? denied : undefined,independent).result;
+  assert.equal(flow.deposit_account.flows_error,'denied');
+  assert.equal(flow.deposit_refunds.length,1);
+  const refund = await run('deposit',path=>path.endsWith('refund/order/list') ? denied : undefined,independent).result;
+  assert.equal(refund.deposit_account.refunds_error,'denied');
+  assert.equal(refund.deposit_flows.length,2);
+  const statement = await run('funds',path=>path.includes('/statement/') ? denied : undefined,independent).result;
+  assert.equal(statement.funds.statement_error,'denied');
+  assert.equal(statement.funds.payouts.length,1);
+  for (const part of ['payouts','statement']) {
+    const value = await run('funds',path=>path.includes('/pay/') ? denied : undefined,independent,[part]).result;
+    assert.deepEqual(value.funds,{[part+'_error']:'denied'});
+  }
+  for (const [a,b] of [['denied','failed'],['failed','denied'],['denied','denied']]) {
+    const value = await run('funds',path=>{
+      if (path.includes('/pay/')) return (path.includes('/statement/') ? a : b)==='denied' ? denied : new Error('offline');
+    },independent).result;
+    assert.deepEqual(value.funds,{statement_error:a,payouts_error:b});
+  }
+  await assert.rejects(run('funds',path=>{
+    if (path.includes('/statement/')) return denied;
+    if (path.endsWith('payment/list')) return {statusCode:429};
+  },independent).result,{rateLimited:true,partialValue:{funds:{statement_error:'denied',payouts_error:'limited'}}});
+  await assert.rejects(run('deposit',path=>path.endsWith('account/get') ? denied : undefined,independent).result,
+    {merchantDenied:true,merchantStatus:403});
+});
+
+test('the serialized passport reader flags business throttling without returning page text or subject', async t=>{
+  const previous = globalThis.chrome;
+  t.after(()=>{if(previous===undefined)delete globalThis.chrome;else globalThis.chrome=previous;});
+  let passport;
+  globalThis.chrome = {scripting:{executeScript:async({func,args})=>{
+    const fetch = async url => Response.json(args[1].kind==='passport'
+      ? {code:429,message:'private',data:profile} : ok(fake(url)));
+    const injected = vm.runInNewContext('('+func.toString()+')',{AbortSignal,fetch,window:{},location:{href:independent.url}});
+    const result = await injected(...args);
+    if (args[1].kind==='passport') passport = result;
+    return [{frameId:0,documentId:'doc',result}];
+  }}};
+  await assert.rejects(readShopMetric({...bound,...independent},'deposit',{financeVersion:1,pace:noop}),{rateLimited:true});
+  assert.equal(passport.rateLimited,true);
+  assert.doesNotMatch(JSON.stringify(passport),new RegExp(subject+'|private|text'));
+});
 
 test('130–133: identity, passport and region are distinct, only the refund list uses POST', async()=>{
   const {calls,result} = run('deposit');

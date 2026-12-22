@@ -83,7 +83,8 @@ function sites(scope) {
       const shop=scope.shops.find(o=>o.key===s.key);
       if(!shop)return '';
       return `<section${scope.view.shop===shop.key?' class="catalog-current"':''}><div>${shopButton(shop)}${tag(s.tooMany?'仅数量':s.incomplete?'上次不完整':s.completedAt?'已同步':'未同步',
-        s.incomplete?'warning':s.completedAt?'good':'')}</div><div><small title="${when(s.completedAt)}">在架 ${s.active??'—'} 件${s.completedAt?' · 最近完整同步 '+rel(s.completedAt,scope.now):''}</small>${shopLink(s,scope)}</div></section>`;
+        s.incomplete?'warning':s.completedAt?'good':'')}</div><div><small title="${when(s.completedAt)}">在架 ${s.active??'—'} 件${s.completedAt?' · 最近完整同步 '+rel(s.completedAt,scope.now):''}</small>${shopLink(s,scope)}</div>
+        ${!scope.demo&&s.completedAt?`<small>经营数据 · ${performanceStatus(s.performance)}</small>`:''}</section>`;
     }).join('')}</div></details>`;
 }
 function riskHead(scope) {
@@ -100,7 +101,67 @@ function riskHead(scope) {
     ${tile('已检测商品',detected,checked,'','pending')}
     ${tile('上次检测',rel(last,scope.now),when(last),'','sync','good')}</div>`;
 }
-const price=p=>p.min_price==null?'—':e(p.min_price)+(p.max_price!=null&&p.min_price!==p.max_price?' ~ '+e(p.max_price):'');
+const price=(p)=>priceRange(p.min_price,p.max_price,p.offer?.currency);
+function priceRange(min,max,currency){
+  if(min==null&&max==null)return '—';
+  const range=min==null?'最高 '+max:max==null?'最低 '+min:min===max?min:min+' ~ '+max;
+  return e(range)+(currency?' '+e(currency):'');
+}
+function performanceStatus(data){
+  if(data?.failedAt||data?.emptyAt)return (data.failedAt?'最近读取失败':'最近未返回指标')+' · '+when(data.failedAt||data.emptyAt);
+  if(!data?.observedAt)return '尚未同步';
+  return (data.partial?'部分商品有数据 · ':'')+when(data.observedAt);
+}
+const metrics=[
+  ['整体表现',{impression_cnt:'总曝光',pv:'浏览次数',add_to_cart_users_cnt:'加购用户数',unit_sold_cnt:'销量',order_cnt:'订单数',gmv:'交易总额'}],
+  ['视频',{video_listing_impression_cnt:'曝光次数',video_pv:'浏览次数',video_uv:'去重访客数',video_buyer_cnt:'购买人数',
+    video_ctr:'点击率',video_cvr:'转化率',video_gmv:'交易总额',video_unit_sold_cnt:'成交件数'}],
+  ['商品卡',{product_card_listing_impression_cnt:'曝光次数',product_card_pv:'浏览次数',product_card_uv:'去重访客数',
+    product_card_buyer_cnt:'购买人数',product_card_ctr:'点击率',product_card_cvr:'转化率',product_card_gmv:'交易总额',
+    product_card_unit_sold_cnt:'成交件数',product_card_order_cnt:'订单数'}]
+];
+const rate=new Intl.NumberFormat('zh-CN',{style:'percent',maximumFractionDigits:4});
+function metricValue(key,value){
+  if(value==null)return '—';
+  if(key.endsWith('gmv'))return e(value.amount)+' '+e(value.currency||'币种待核');
+  if(/_(ctr|cvr)$/.test(key))return rate.format(value);
+  return e(value);
+}
+function discount(p,offer){
+  const values=[p.min_price,p.max_price,offer.min_promotion_price,offer.max_promotion_price];
+  if(!values.every(value=>/^\d+(?:\.\d+)?$/.test(value)))return '—';
+  // Compare prices and calculate the reduction without rounding decimal
+  // amounts to floats. A missing promotion cannot imply a free listing.
+  const scale=Math.max(...values.map(n=>String(n).split('.')[1]?.length||0));
+  const [lo,hi,a,b]=values.map(value=>{
+    const [whole,frac='']=String(value).split('.');
+    return BigInt(whole+frac.padEnd(scale,'0'));
+  });
+  if(!lo||hi<lo||a>lo||b>hi||a>b)return '—';
+  const cut=(full,sale)=>{
+    const points=Number(((full-sale)*10000n+full/2n)/full);
+    return sale&&points===10000?'<100%':sale<full&&!points?'<0.01%':points/100+'%';
+  };
+  const min=cut(lo,a),max=cut(hi,b);
+  return e(min===max?min:'最低价 '+min+' · 最高价 '+max);
+}
+function performanceDetails(p,shop,site){
+  const {offer={},performance:data}=p,stats=data?.stats||{},prior=site?.performance;
+  const group=(title,values)=>`<section><b>${title}</b><dl>${values.map(([label,value])=>
+    `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl></section>`;
+  const promotions=offer.promotions?.map(row=>[row.promotion_name,row.promotion_id&&'#'+row.promotion_id].filter(Boolean).map(e).join(' ')).join('、');
+  return `<p><b>${e(p.title||'—')}</b><br><span class="web-note">${e(shopName(shop))} · ${e(regionName(shop))} · 商品 ID ${e(p.product_id)}</span></p>
+    ${group('库存与促销',[
+      ['可售总库存',e(offer.stock??'—')],['售价',price(p)],
+      ['促销价',priceRange(offer.min_promotion_price,offer.max_promotion_price,offer.currency)],['折扣比例',discount(p,offer)],
+      ['关联促销',promotions||(offer.promotions?'无':'—')],['同步时间（北京时间）',when(p.offerObservedAt)]])}
+    ${!offer.currency&&(p.min_price!=null||p.max_price!=null||offer.min_promotion_price!=null||offer.max_promotion_price!=null)?'<p class="web-note">售价与促销价的币种待核对。</p>':''}
+    ${prior?.failedAt||prior?.emptyAt?`<p class="ops-notice">${performanceStatus(prior)}（北京时间）${data?'，以下保留上次结果。':'。'}</p>`:''}
+    ${data?`<p><b>${e(data.dateRange[0])} 至 ${e(data.dateRange[1])}</b> · 取日时区 ${e(data.timeZone)}
+      <br><span class="web-note">采集于 ${when(data.observedAt)}（北京时间） · 已读 ${Object.keys(stats).length} / 23 项 · — 表示未取得</span></p>
+      ${metrics.map(([title,labels])=>group(title,Object.entries(labels).map(([key,label])=>[label,metricValue(key,stats[key])]))).join('')}`:
+      '<p class="web-note">尚未取得该商品的经营指标。</p>'}`;
+}
 const fingerprints={
   current:['已算','good','主图指纹已生成，可用于侵权比对。'],
   outdated:['待重算','warning','指纹算法已更新。插件下次同步商品时会尝试重新计算。'],
@@ -153,6 +214,7 @@ function products(scope) {
   const sort=(key,label)=>sortButton(key,label,v.sort,v.direction,'catalog');
   const heading=all?['商品','店铺',sort('price','售价'),'状态','主图指纹',sort('created','上架时间')]:
     ['商品','店铺 / 国家',sort('level','风险等级'),'原因','状态','操作'];
+  if(all&&!scope.demo)heading.push('库存与经营');
   const counters=all?pair('removed','上架状态','在架','已下架',v.removed):
     pair('penalized','未违规或已违规','未违规 '+c.counts[0],'已违规 '+c.counts[1],v.penalized)+
     pair('include','是否包含已下架','仅看未下架 '+c.counts[2],'含已下架 '+c.counts[3],v.include);
@@ -164,11 +226,13 @@ function products(scope) {
     const shop=shops.find(s=>s.key===p.key);
     if(!shop)return [];
     const status=tag(state(p),p.removed===false&&p.catalog?'good':'');
+    const details=all&&!scope.demo?`<td>${p.previewOnly?'—':`<button type="button" data-product="performance" data-item="${i}">经营数据</button>
+      <small>可售 ${e(p.offer?.stock??'—')}</small>`}</td>`:'';
     return [`<tr><td>${cell(p,i)}</td><td>${shopButton(shop)}<small>${e(regionName(shop))}</small></td>
-      ${all?`<td>${price(p)}</td><td>${status}</td><td>${fingerprintBadge(p)}</td><td>${when(p.create_time)}</td>`:
+      ${all?`<td>${price(p)}</td><td>${status}</td><td>${fingerprintBadge(p)}</td><td>${when(p.create_time)}</td>${details}`:
         `<td>${p.level==='high'?tag('高风险','danger'):p.level==='medium'?tag('中风险','warning'):'—'}</td><td>${reasons(p,i)}</td><td>${status}</td><td>${actions(p,shop,scope.demo,lookups)}</td>`}</tr>`];
   });
-  return `<div class="catalog-title">${tabs}<span>${all?'在卖家中心用插件打开商品管理，按完整读取结果更新。':'平台判罚与比对提示分开显示。未取得检测结果的商品不计为已检测。'}</span></div>
+  return `<div class="catalog-title">${tabs}<span>${all?'开启商品自动同步后，插件会在商家后台按完整读取结果更新目录。':'平台判罚与比对提示分开显示。未取得检测结果的商品不计为已检测。'}</span></div>
     ${c.history?'<p class="ops-notice">该店已搁置，当前查看历史记录，不计入在用店铺统计。</p>':all?sites(scope):riskHead(scope)}
     ${panel(scope,controls,heading,rows,all?'全部商品':'侵权商品',all?'点击主图可放大。同步不完整时保留上次完整记录。':'')}`;
 }
@@ -306,6 +370,11 @@ export function productAction(host,scope,button,{openDialog,request,expire,refre
     const dialog=openDialog(host,button,'演示数据',`<p>演示中的商品和词条仅供查看。</p>
       <button type="button" data-close>先看看</button>${login?'<button type="button" class="primary" data-login>登录星轨</button>':''}`,'catalog-demo');
     dialog.querySelector('[data-login]')?.addEventListener('click',()=>dialog.close());
+    return;
+  }
+  if(action==='performance'&&scope.view.page==='products'&&scope.view.tab==='all'&&p?.catalog&&!p.previewOnly){
+    const shop=scope.shops.find(s=>s.key===p.key),site=scope.catalog.sites.find(s=>s.key===p.key);
+    if(shop&&site)return openDialog(host,button,'商品经营数据',performanceDetails(p,shop,site),'catalog-performance');
     return;
   }
   if(scope.view.page!=='keywords'||!['add','import','remove'].includes(action))return;

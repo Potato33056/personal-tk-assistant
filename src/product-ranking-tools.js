@@ -9,14 +9,18 @@ export function productRankingKind(address){try{const path=new URL(address).path
 export function isProductRankingUrl(address){try{const url=new URL(address);return url.protocol==='https:'&&!url.port&&!url.username&&!url.password&&(url.hostname.endsWith('.tiktok.com')||url.hostname.endsWith('.tiktokshopglobalselling.com'))&&!!productRankingKind(address);}catch{return false;}}
 export const rankingKindLabel=kind=>PRODUCT_RANKING_KIND_LABELS[kind]||'榜单';
 export const rankingRegion=value=>/^[A-Z]{2}$/.test(text(value).toUpperCase())?text(value).toUpperCase():'';
-export function rankingProductUrl(id,region='US'){const country=rankingRegion(region)||'US';return country==='US'?'https://www.tiktok.com/view/product/'+id:'https://shop.tiktok.com/'+country.toLowerCase()+'/pdp/'+id;}
+export function rankingProductUrl(id,region){
+  const country=rankingRegion(region);
+  if(!country||!/^\d+$/.test(id))return '';
+  return country==='US'?'https://www.tiktok.com/view/product/'+id:'https://shop.tiktok.com/'+country.toLowerCase()+'/pdp/'+id;
+}
 export function rankingTimeRange(body){const selector=record(body)&&record(body.time_selector)?body.time_selector:null;if(!selector)return '';const date=value=>Number.isFinite(Number(value))&&Number(value)>0?new Date(Number(value)).toISOString().slice(0,10):'';const begin=date(selector.begin_time),end=date(selector.end_time);return begin&&end?begin+' ~ '+end:begin||end;}
 export function clampRankingRange(start,end){const clamp=(value,fallback)=>{const number=Math.floor(Number(value));return Number.isFinite(number)?Math.min(200,Math.max(1,number)):fallback;};const first=clamp(start,1),last=clamp(end,200);return first<=last?{start:first,end:last}:{start:last,end:first};}
 export function rankingPages(start,end,size=50){const range=clampRankingRange(start,end);return Array.from({length:Math.ceil(range.end/size)-Math.ceil(range.start/size)+1},(_,index)=>Math.ceil(range.start/size)+index);}
 export function rankingPageBody(body,page,size=50){const source=record(body)?body:{};return {...source,pagination:{...(record(source.pagination)?source.pagination:{}),page_no:page,page_size:size}};}
 function image(value,key){return text((record(value)&&Array.isArray(value[key])?value[key]:[]).find(url=>typeof url==='string'&&/^https?:\/\//.test(url)));}
 function metric(value){if(!record(value))return text(value);const min=text(value.min_value?.display??value.min_value?.value),max=text(value.max_value?.display??value.max_value?.value);return min&&max?min===max?min:min+' ~ '+max:min||max||text(value.display??value.value);}
-export function normalizeRankingRow(raw,fallbackRank,region='US'){
+export function normalizeRankingRow(raw,fallbackRank,region){
   if(!record(raw))return null;
   const product=record(raw.product_meta)?raw.product_meta:{},shop=record(raw.shop_meta)?raw.shop_meta:{},id=text(product.product_id||raw.unique_id);if(!id)return null;
   const rank=Number(raw.product_rank?.rank_number);
@@ -34,7 +38,7 @@ export function pickRanking1688Matches(list,{count=1,priceMin=0,priceMax=0}={}){
 export function rankingExportRows(items,metadata){return [['排名','排名变化','商品ID','商品名称','商品链接','商品主图','最低价','最高价','商品评分','评价数','GMV','点击次数','点击率','同款商品数','店铺名称','店铺ID','关联达人','榜单','时间范围'],
   ...items.map(item=>[String(item.rank),item.rankChange,item.productId,item.productName,item.productUrl,item.imageUrl,item.priceMin,item.priceMax,item.score,item.reviewCount,item.gmv,item.clicks,item.ctr,item.similarCount,item.shopName,item.shopId,item.creators,metadata.kindLabel,metadata.timeRange])];}
 
-export async function collectRankingRange({start=1,end=50,region='US',capture,readPage,isCurrent=()=>true}){
+export async function collectRankingRange({start=1,end=50,region,capture,readPage,isCurrent=()=>true}){
   const range=clampRankingRange(start,end),items=[],ids=new Set();let total;
   for(const page of rankingPages(range.start,range.end)){
     if(!isCurrent())throw Object.assign(new Error('榜单页面已切换。'),{scopeChanged:true});
@@ -63,7 +67,12 @@ export async function runRankingCollection({items,mode='image_1688',speed=2,gath
     }};
     await Promise.all(Array.from({length:Math.min(3,Math.max(1,Number(speed)||1),task.rows.length)},worker));
   }else{
-    for(let index=0;index<task.rows.length&&active();index+=10){const indices=task.rows.slice(index,index+10).map((_,offset)=>index+offset);for(const i of indices)task.rows[i].status='running';update();let result;
+    const valid=[];
+    task.rows.forEach((row,i)=>{
+      if(row.productUrl)valid.push(i);
+      else Object.assign(row,{status:'failed',message:'地区或商品 ID 未确认，未提交链接。'});
+    });
+    for(let index=0;index<valid.length&&active();index+=10){const indices=valid.slice(index,index+10);for(const i of indices)task.rows[i].status='running';update();let result;
       try{result=await collect({mode:'miaoshou_link',runId,urls:indices.map(i=>task.rows[i].productUrl),expected:context});}catch(error){result={status:error.outcomeUnknown===false||error.requestNotSent?'failed':'unknown',message:error.message,code:error.code,stop:error.scopeChanged===true};}
       apply(indices,result);
     }
@@ -92,7 +101,7 @@ export function mountProductRankingTools(host,{bridge,isCurrent=()=>true,onBusy=
     progress.innerHTML=`<div><strong>${task.mode==='image_1688'?'1688 图搜同款 → 妙手':'妙手采集 TikTok 链接'}</strong> ${done?'<button type="button" data-ranking-action="close-progress">关闭</button>':'<button type="button" data-ranking-action="stop">停止</button>'} <button type="button" data-ranking-action="minimize">${minimized?'展开':'最小化'}</button></div>
       <p>已提交 ${task.rows.filter(row=>row.status==='success').length} · 无同款 ${task.rows.filter(row=>row.status==='empty').length} · 失败 ${task.rows.filter(row=>row.status==='failed').length} · 已停止 ${task.rows.filter(row=>row.status==='skipped').length}${task.pending?' · 待确认':''}</p>${task.message?`<p role="alert">${esc(task.message)}</p>`:''}
       ${task.pending?'<p>采集结果待确认，请先在妙手核对采集记录。</p><button type="button" data-ranking-action="ack">我已核对采集记录</button>':''}
-      ${minimized?'':`<div class="tk-ranking-results">${task.rows.map(row=>`<article><a href="${esc(safeUrl(row.productUrl))}" target="_blank" rel="noopener noreferrer">#${esc(row.rank)} ${esc(row.title||row.productId)}</a> · ${esc(collectLabels[row.status])}<p>${esc(row.message||'')}</p>${[row.image,...(row.matches||[]).map(match=>match.imageUrl)].filter(safeUrl).map(url=>`<button type="button" data-ranking-image="${esc(url)}" aria-label="预览商品图片"><img src="${esc(url)}" alt="商品图片" loading="lazy" referrerpolicy="no-referrer"></button>`).join('')}${(row.matches||[]).map(match=>`<p><a href="${esc(safeUrl(match.url))}" target="_blank" rel="noopener noreferrer">${esc(match.title||match.offerId)} · ¥${esc(match.price)}</a></p>`).join('')}</article>`).join('')}</div>`}`;
+      ${minimized?'':`<div class="tk-ranking-results">${task.rows.map(row=>`<article><a ${safeUrl(row.productUrl)?`href="${esc(safeUrl(row.productUrl))}" target="_blank" rel="noopener noreferrer"`:''}>#${esc(row.rank)} ${esc(row.title||row.productId)}</a> · ${esc(collectLabels[row.status])}<p>${esc(row.message||'')}</p>${[row.image,...(row.matches||[]).map(match=>match.imageUrl)].filter(safeUrl).map(url=>`<button type="button" data-ranking-image="${esc(url)}" aria-label="预览商品图片"><img src="${esc(url)}" alt="商品图片" loading="lazy" referrerpolicy="no-referrer"></button>`).join('')}${(row.matches||[]).map(match=>`<p><a href="${esc(safeUrl(match.url))}" target="_blank" rel="noopener noreferrer">${esc(match.title||match.offerId)} · ¥${esc(match.price)}</a></p>`).join('')}</article>`).join('')}</div>`}`;
   }
   async function refresh(){try{const next=await bridge.getState();if(!active())return;state=next;if(next.range)range=clampRankingRange(next.range.start,next.range.end);if(next.gatherConfig)gather={...gather,...next.gatherConfig};if(next.speed)speed=next.speed;if(['image_1688','miaoshou_link'].includes(next.mode))mode=next.mode;if(next.pending)task={...(task||{mode,rows:[]}),stage:'done',pending:next.pending,message:'采集结果待确认，请先在妙手核对采集记录。'};render();}catch(error){if(active()){message=error.message;render();}}}
   async function savePreferences(value){try{await bridge.savePreferences?.(value);}catch(error){if(active()){message='设置保存失败：'+error.message;render();}}}

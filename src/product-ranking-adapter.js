@@ -39,7 +39,9 @@ export async function readProductRankings({start=1,end=50,expected}={},pageUrl,r
   const headerRegion=String(capture.region||'').replace(/^LOCAL-/,'').toUpperCase();
   if(expected&&(expected.sellerId!==context.sellerId||expected.region!==context.region||expected.origin!==origin)||seller&&seller!==context.sellerId||capture.sellerId&&capture.sellerId!==context.sellerId||pageSeller&&pageSeller!==context.sellerId||headerRegion&&headerRegion!==context.region)throw changed();
   await assertPage();
-  const page=new URL(pageUrl),linkRegion=rankingRegion(page.searchParams.get('shop_region'))||(page.hostname.includes('.us.')?'US':'')||'US';
+  const linkRegion=rankingRegion(context.region);
+  const countries=['GB','UK'].includes(linkRegion)?['GB','UK']:[linkRegion];
+  if(new URL(pageUrl).searchParams.getAll('shop_region').some(value=>value&&!countries.includes(rankingRegion(value))))throw changed();
   const data=await collectRankingRange({start,end,region:linkRegion,capture,readPage:async page=>{
     await assertPage();const response=await readInPage(pageUrl,capture.url,JSON.stringify(rankingPageBody(capture.body,page,50)));await assertPage();
     if(response===null)throw changed();let payload;try{payload=parseSellerJson(response?.text||'');}catch{}

@@ -10,6 +10,30 @@ const globalId = '9007199254740993378';
 const sellerId = '9007199254740993379';
 const merchant = 'https://seller-us.tiktok.com';
 
+test('operations identity classifies seller verification, permission and throttling without an operations status', async t => {
+  let response;
+  t.mock.method(globalThis, 'fetch', async () => response);
+  for (const [fixture,flags,message] of [
+    [new Response('', {status:401}), {merchantDenied:true,merchantStatus:401}, /HTTP 401/],
+    [new Response('', {status:403}), {merchantDenied:true,merchantStatus:403}, /HTTP 403/],
+    [new Response('', {status:429}), {rateLimited:true}, /HTTP 429/],
+    [new Response('', {status:503}), {}, /HTTP 503/],
+    [new Response('', {status:403,headers:{'bdturing-verify':'1'}}), {manualVerification:true}, /人工验证/],
+    [new Response('', {headers:{'x-vc-bdturing-parameters':'1'}}), {manualVerification:true}, /人工验证/],
+    [Response.json({code:'10000'}), {manualVerification:true}, /人工验证/],
+    [Response.json({code:429}), {rateLimited:true}, /确认当前店铺/],
+    [Response.json({code:1,message:'too many requests (private)'}), {rateLimited:true}, /确认当前店铺/]
+  ]) {
+    response = fixture;
+    await assert.rejects(readMerchantIdentity(merchant, JSON.parse, {includeShopName:true}), error => {
+      assert.match(error.message,message);
+      assert.doesNotMatch(error.message,/private/);
+      assert.deepEqual({...error},{productReadMessage:error.message,...flags});
+      return true;
+    });
+  }
+});
+
 // Aurora v3.3.2 methods__background__klPCJ:474, useAuth__chance__9GbLs:272,
 // shopHealth__background__TBfBl:227. The grant and the actual site have different keys.
 test('operations identity grants use the global seller and its mapped region, not the open shop region', async t => {

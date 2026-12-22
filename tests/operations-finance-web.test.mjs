@@ -409,8 +409,10 @@ test('103/129/146 first failure and a missing read never claim that older money 
   for(const page of ['funds','deposits']){
     const html=render(query(page,{},[failed],false));
     assert.match(html,/读取失败/);
-    assert.doesNotMatch(html,/沿用上次|读取商品列表首页|暂无同步数据/);
-    assert.match(render(query(page,{},[{key:'x'}],false)),/读取商品列表首页/);
+    assert.doesNotMatch(html,/沿用上次|请登录星轨插件|暂无同步数据/);
+    const missing=render(query(page,{},[{key:'x'}],false));
+    assert.match(missing,/请登录星轨插件.*店铺后台.*按权限定期同步/);
+    assert.doesNotMatch(missing,/读取商品列表首页|打开星轨商品管理/);
   }
   const old=structuredClone(shops[1]);
   old.summary.deposit.failedAt=now;
@@ -428,7 +430,7 @@ test('146–149 a payment-only result retains its time and never claims that the
   const html=render(scope);
   assert.match(html,/回款 <time title="2026-12-15 08:00"/);
   assert.match(html,/摘要未读全/);
-  assert.doesNotMatch(html,/未同步|尚未同步|暂无同步数据|读取商品列表首页|沿用上次/);
+  assert.doesNotMatch(html,/未同步|尚未同步|暂无同步数据|请登录星轨插件|沿用上次/);
   const funds=shops[0].summary.funds.value.funds;
   const only={observedAt:now,value:{funds:{statement:funds.statement,payouts_error:'failed'}}};
   const reverse=render(query('funds',{},[{key:'y',summary:{funds:only}}],false));
@@ -449,6 +451,49 @@ test('132/133/146/152 per-field clocks still mark older data without a repeated 
   const status=render(query('deposits',{},[{key:'a',summary:publicShopSummary({deposit:retained},true)}],false));
   assert.match(status,/流水沿用上次/);
   assert.match(status,/退款沿用上次/);
+});
+
+test('T17: permission denials remain per section and a failed first read has no saved amounts or timestamp',()=>{
+  const entry={failedAt:now,value:{funds:{statement_error:'denied',payouts_error:'denied'}}};
+  const shop={key:'a',summary:{funds:entry}};
+  const html=render(query('funds',{},[shop],false));
+  assert.match(html,/摘要无读取权限/);
+  assert.match(html,/回款无读取权限/);
+  assert.doesNotMatch(html,/沿用上次|请登录星轨插件|暂无同步数据|<time title=/);
+  assert.doesNotMatch(render(query('home',{},[shop],false)),/最近成功读取/);
+  const {funds,deposit}=structuredClone(shops[0].summary);
+  funds.value.funds.payouts_error='denied';
+  deposit.value.deposit_account.refunds_error='denied';
+  shop.summary={funds,deposit};
+  const kept=render(query('funds',{},[shop],false));
+  assert.match(kept,/回款无读取权限，沿用上次/);
+  assert.doesNotMatch(kept,/摘要无读取权限|沿用上次摘要/);
+  const status=render(query('deposits',{},[shop],false));
+  assert.match(status,/退款无读取权限/);
+  assert.doesNotMatch(status,/流水无读取权限/);
+});
+
+test('T17: separate successful reads keep their own clocks without reporting failures',()=>{
+  const old=Date.parse('2026-12-14T20:30+08:00');
+  const {funds,deposit}=structuredClone(shops[0].summary);
+  funds.observedAt=deposit.observedAt=now;
+  funds.fieldObservedAt={statement:old};
+  deposit.fieldObservedAt={deposit_flows:old};
+  const shop={key:'a',summary:{funds,deposit}};
+  const page=name=>render(query(name,{},[shop],false));
+  assert.doesNotMatch(page('home'),/最近读取失败或不完整/);
+  assert.match(page('deposits'),/<small>流水沿用上次<\/small>/);
+  const statement=page('funds');
+  assert.match(statement,/同步于 2026-12-14 20:30（北京时间）/);
+  assert.doesNotMatch(statement,/本次未读全/);
+  funds.fieldObservedAt={payouts:old};
+  const scope=query('funds',{},[shop],false);
+  scope.openPayouts=new Map([[shop,{key:shop.key,entry:funds}]]);
+  assert.match(render(scope),/笔 · 同步于 2026-12-14 20:30/);
+  assert.doesNotMatch(render(scope),/本次未读全/);
+  funds.value.funds.payouts_error='failed';
+  assert.match(render(scope),/本次未读全，沿用上次记录/);
+  assert.match(page('home'),/1 家最近读取失败或不完整/);
 });
 
 test('132/137/140: the 11 sample flows agree with the signed-in list projection and drawer',()=>{
@@ -686,11 +731,13 @@ test('103/130: a successful unopened account without a currency stays distinct f
   const card=homeDeposits([shop]);
   assert.equal(card.due,0);
   assert.match(card.html,/1 家已同步但未开户/);
-  assert.doesNotMatch(card.html,/尚未同步|读取商品列表首页/);
+  assert.doesNotMatch(card.html,/尚未同步|请登录星轨插件/);
   const mixed=homeDeposits([shop,{},shops[1]]);
   assert.match(mixed.html,/1 家已同步但未开户，1 家尚未同步/);
   assert.match(mixed.html,/1,500\.00/);
-  assert.match(homeDeposits([{}]).html,/尚未同步保证金/);
+  assert.match(homeDeposits([{}]).html,/尚未同步保证金。请登录星轨插件.*店铺后台.*按权限定期同步/);
+  assert.doesNotMatch(homeDeposits([{}]).html,/商品列表首页/);
+  assert.doesNotMatch(homeDeposits([{shelved:true}]).html,/请登录星轨插件|尚未同步保证金/);
 });
 
 test('137–138: retained withdrawal history cannot establish full withdrawal from a new zero balance',()=>{

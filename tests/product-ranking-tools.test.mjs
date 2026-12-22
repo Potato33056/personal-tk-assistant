@@ -54,6 +54,24 @@ test('worker reader replays only native URL/body pagination and verifies identit
   for(const [index,call] of calls.entries()){assert.equal(call.requestPage,page);assert.deepEqual(call.body,{...body,pagination:{...body.pagination,page_no:index+1,page_size:50}});assert.equal(new URL(call.address).searchParams.has('X-Bogus'),false);assert.equal(new URL(call.address).searchParams.get('oec_seller_id'),context.sellerId);}
 });
 
+test('D18 uses verified merchant region without a query hint and never substitutes US links',async()=>{
+  const base=page.split('?')[0];
+  const fetchPage=async()=>({ok:true,text:JSON.stringify({code:0,data:{rows:[raw('1',1)]}})});
+  const read=address=>readProductRankings({},address,{...capture,pageUrl:address},async()=>{},fetchPage,
+    {now:()=>now,readIdentity:async()=>({...context,local:true})});
+  assert.equal((await read(base)).items[0].productUrl,'https://shop.tiktok.com/th/pdp/1');
+  await assert.rejects(()=>read(base+'?shop_region=US'),error=>error.scopeChanged===true);
+  const missing=normalizeRankingRow(raw('2',2),2);
+  assert.equal(missing.productUrl,'');
+  assert.equal(rankingExportRows([missing],{})[1][4],'');
+  const us=normalizeRankingRow(raw('3',3),3,'US'),calls=[];
+  const task=await runRankingCollection({items:[missing,us],mode:'miaoshou_link',collect:async input=>{
+    calls.push(input.urls);return {status:'synced'};
+  }});
+  assert.deepEqual(calls,[['https://www.tiktok.com/view/product/3']]);
+  assert.deepEqual(task.rows.map(item=>item.status),['failed','success']);
+});
+
 test('wrong-seller native captures and schema/verification failures never become a successful empty list',async()=>{
   const dependencies={now:()=>now,readIdentity:async()=>({sellerId:context.sellerId,region:'TH',local:true})};let requests=0;
   await assert.rejects(()=>readProductRankings({},page,{...capture,sellerId:'different'},async()=>{},async()=>{requests++;},dependencies),error=>error.scopeChanged===true);assert.equal(requests,0);

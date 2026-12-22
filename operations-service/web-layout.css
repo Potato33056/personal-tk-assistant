@@ -292,6 +292,11 @@ main.operations {
 .operations .catalog-sites section > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; align-items:center }
 .operations .catalog-sites section a { font-size:13px }
 .operations .catalog-evidence { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:16px }
+.operations .web-catalog-performance .web-content { overflow-wrap:anywhere }
+.operations .web-catalog-performance dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); gap:8px; margin:6px 0 0 }
+.operations .web-catalog-performance dl div { padding:var(--xg-row-pad,10px); background:var(--soft); border-radius:6px }
+.operations .web-catalog-performance dt { color:var(--muted); font-size:13px }
+.operations .web-catalog-performance dd { margin:4px 0 0; font-weight:600; font-variant-numeric:tabular-nums }
 .operations .web-catalog-details:has(figure:nth-child(3)) { width:min(1020px,calc(100vw - 28px)) }
 .operations .catalog-evidence figure { display:grid; align-content:start; gap:12px; margin:0; overflow-wrap:anywhere }
 .operations .catalog-evidence :is(svg,img) { width:100%; height:210px; object-fit:contain }

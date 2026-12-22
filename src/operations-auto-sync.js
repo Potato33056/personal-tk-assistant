@@ -1,5 +1,7 @@
 import {operationsShopKey} from './operations-model.js';
 import {checkAutomaticReceipts,runAutomaticProducts} from './operations-product-loader.js';
+import {metricJob,merchantPause} from './operations-metric-sync.js';
+import {productPerformance} from './operations-product-performance.js';
 
 export const dueAlarm='operations-auto-due';
 export const autoStatusKey='operationsAutoStatus';
@@ -10,15 +12,16 @@ const labels={
   busy:'同店正在同步',interval:'尚未到同步时间',unconfirmed:'上传结果待核对',
   blocked:'请在商家后台完成验证',limited:'平台限流，已暂停',failed:'读取未完成',
   changed:'店铺或授权已变化',partial:'部分数据未读全',empty:'商品数量为零',too_many:'商品过多，仅同步数量和摘要',
-  completed:'已同步',health:'健康已同步',products:'商品已同步'
+  completed:'已同步',health:'健康已同步',products:'商品目录已同步',metrics:'到期指标已同步',denied:'部分数据暂无读取权限',
+  performance:'商品经营已同步',performancePartial:'商品经营指标有缺项',performanceFailed:'商品经营读取失败，等待重试'
 };
-const reason=error=>error.manualVerification?'blocked':error.scopeChanged||[401,403,409].includes(error.status)?'changed':
-  error.status===429||error.rateLimited?'limited':error.uncertain?'unconfirmed':'failed';
+const reason=error=>error.scopeChanged||[401,403,409].includes(error.status)?'changed':
+  merchantPause(error)||(error.uncertain?'unconfirmed':'failed');
 
 // A worker owns one serial queue. The service owns the cross-profile reservation.
 // Never persist a tab as authority or put the device credential in UI state.
 export function createAutoSync({chrome,storedSession,request,discoverSellers,observeSeller,cachedSeller,
-  collect,checkReceipt,refreshRisks,now,readProducts=runAutomaticProducts}) {
+  collect,checkReceipt,refreshRisks,now,readProducts=runAutomaticProducts,readMetric}) {
   const jobs=new Map();
   const account=c=>JSON.stringify([c.origin,c.username]);
   let tail=Promise.resolve(), generation=0;
@@ -32,13 +35,13 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
     await chrome.storage.session.set({[autoStatusKey]:{account:account(connection),message}});
   }
   async function wakeAt(connection,version,at){
-    if(!Number.isSafeInteger(at)||at<=now())return;
+    if(!Number.isSafeInteger(at)||at<=0)return;
     const alarm=await chrome.alarms.get(dueAlarm);
     await verify(connection,version);
     const when=Math.max(now()+60000,at);
     if(!alarm || alarm.scheduledTime>when)await chrome.alarms.create(dueAlarm,{when});
   }
-  async function execute(connection,source,version){
+  async function execute(connection,source,version,resumeMetrics){
     const key=operationsShopKey(source.shop);
     let expires=Infinity;
     const check=async()=>{
@@ -61,60 +64,94 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
       await wakeAt(connection,version,previous.nextSyncAt);
     }
     await bound.assertPage();
-    const grant=await request(connection,'auto/start',{shop:bound.shop});
+    const metrics=metricJob({chrome,request,connection,bound,now,read:readMetric});
+    if(metrics&&!await metrics.reconcile()){
+      await wakeAt(connection,version,now()+300000);
+      return [...status,'unconfirmed'];
+    }
+    const performance=productPerformance({chrome,request,connection,bound,now});
+    const prior=await performance?.reconcile();
+    if(prior?.status)status.push(prior.status);
+    await wakeAt(connection,version,prior?.nextSyncAt);
+    const grant=await request(connection,'auto/start',{shop:bound.shop,...(metrics?{metricVersion:1,financeVersion:1,
+      ...(performance&&!prior?.status?{performanceVersion:1}:{}),
+      ...(resumeMetrics?{resumeMetrics:true}:{})}:{})});
     if(grant?.skipped){
       await wakeAt(connection,version,grant.nextSyncAt);
       return status.length?status:[grant.skipped];
     }
     const {autoId,healthEnabled,productEnabled,expiresAt}=grant??{};
+    const performanceDue=performance&&!prior?.status&&grant?.performanceVersion===1&&grant.performanceEnabled===true;
+    const due=metrics&&grant?.metricVersion===1&&Array.isArray(grant.metricDue)&&grant.metricDue.length&&
+      Number.isSafeInteger(grant.metricSequence)&&grant.metricSequence>0;
     if(!autoId||typeof autoId!=='string'||typeof healthEnabled!=='boolean'||typeof productEnabled!=='boolean'||
-       (!healthEnabled&&!productEnabled)||(healthEnabled&&grant.healthAllowed===false)||
+       (!healthEnabled&&!productEnabled&&!due&&!performanceDue)||(healthEnabled&&grant.healthAllowed===false)||
        !Number.isSafeInteger(expiresAt)||expiresAt<=now()||grant.error)return ['failed'];
     expires=expiresAt;
+    let retry,snapshot;
     try{
       await bound.assertPage();
       await wakeAt(connection,version,grant.nextSyncAt);
       let healthSynced=false;
       if(healthEnabled&&!receipt) {
         try{
-          const result=await collect(connection,bound,{autoId});
+          const result=await collect(connection,bound,{autoId,onSnapshot:value=>{snapshot=value;}});
           healthSynced=result.saved===true&&result.scoreRead===true;
           status.push(result.rateLimited?'limited':result.skipped||(!result.saved?'changed':result.problems?.length?'partial':'health'));
-          if(result.rateLimited)return status;
+          if(result.rateLimited){retry='limited';return status;}
         }catch(error){
           if(error.scopeChanged||error.manualVerification||error.rateLimited||error.productReadMessage||[401,403,409,429].includes(error.status))throw error;
           status.push(reason(error));
         }
       }
+      if(due){
+        const outcome=await metrics.run(grant,snapshot);
+        status.push(outcome);
+        if(outcome==='blocked'||outcome==='limited'){retry=outcome;return status;}
+        if(outcome==='changed')return status;
+        if(outcome==='unconfirmed')await wakeAt(connection,version,now()+300000);
+      }
+      let catalogStatus=previous?.status;
       if(productEnabled&&!previous){
         if(!bound.tabId)status.push('page');
         else{
           await bound.assertCurrent();
           const result=await readProducts({chrome,storedSession,request,connection,bound,autoId,
-            healthEnabled:grant.healthAllowed===true,healthSynced,now,refreshRisks});
+            healthEnabled:grant.healthAllowed===true,healthSynced,now,refreshRisks,metricVersion:grant.metricVersion});
+          catalogStatus=result.status;
+          if(result.status==='blocked'||result.status==='limited')retry=result.status;
           await wakeAt(connection,version,result.nextSyncAt);
           status.push(result.status==='completed'?'products':result.status);
         }
       }
+      if(performanceDue&&(!catalogStatus||catalogStatus==='completed'||catalogStatus==='interval')){
+        const result=await performance.run(autoId);
+        if(result.status==='blocked'||result.status==='limited')retry=result.status;
+        await wakeAt(connection,version,result.nextSyncAt);
+        status.push(result.status);
+      }
       return status;
+    }catch(error){
+      if(['blocked','limited'].includes(reason(error)))retry=reason(error);
+      throw error;
     }finally{
       // Release only the reservation issued to this operation, even on navigation.
       try{
-        const end=await request(connection,'auto/finish',{key,autoId});
+        const end=await request(connection,'auto/finish',{key,autoId,...(retry&&grant.metricVersion===1?{retry}:{})});
         await wakeAt(connection,version,end.nextSyncAt);
       }catch{await wakeAt(connection,version,expiresAt);}
     }
   }
-  function enqueue(connection,bound,version){
+  function enqueue(connection,bound,version,resumeMetrics){
     const scope=JSON.stringify([version,connection.credential,account(connection),bound.shop.bindingKey,operationsShopKey(bound.shop)]);
     if(jobs.has(scope))return jobs.get(scope);
-    const job=tail.then(()=>execute(connection,bound,version)).catch(error=>[reason(error)]).finally(()=>jobs.delete(scope));
+    const job=tail.then(()=>execute(connection,bound,version,resumeMetrics)).catch(error=>[reason(error)]).finally(()=>jobs.delete(scope));
     jobs.set(scope,job);
     tail=job;
     return job;
   }
 
-  async function scan(connection,{page,bound,alarm=false}={}){
+  async function scan(connection,{page,bound,alarm=false,resumeMetrics=false}={}){
     const version=generation;
     const report=message=>notice(connection,version,message);
     const seen=new Set(), tasks=[], issues=[];
@@ -124,7 +161,7 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
       const key=JSON.stringify([shop.bindingKey,operationsShopKey(shop)]);
       if(seen.has(key))return;
       seen.add(key);
-      tasks.push(enqueue(connection,source,version));
+      tasks.push(enqueue(connection,source,version,resumeMetrics));
     };
     try{
       await verify(connection,version);
@@ -138,7 +175,7 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
         for(const {sender,epoch} of pages){
           await verify(connection,version);
           try{add(await observeSeller(connection,sender,epoch));}
-          catch(error){issues.push(error.manualVerification?'blocked':'page');}
+          catch(error){issues.push(merchantPause(error)||'page');}
         }
         if(alarm&&!pages.length){
           const cached=await cachedSeller(connection);

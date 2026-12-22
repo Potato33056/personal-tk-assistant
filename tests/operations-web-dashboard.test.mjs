@@ -68,6 +68,17 @@ test('T01–T04: zeros, shop labels and sync gaps never turn into action links',
   assert.match(known,/待核对 · 申诉 1 家/);
 });
 
+test('T17: an independently retained payout can go stale without a failed attempt',()=>{
+  const s=checkedShop();
+  s.summary.funds={observedAt:now,fieldObservedAt:{payouts:now-30*day},value:{funds:{payouts:[]}}};
+  const scope=query([s]);
+  assert.match(overview(scope),/部分同步 0 家/);
+  assert.equal(nextOverviewChange(scope),now+1);
+  const after=overview({...scope,now:now+1});
+  assert.match(after,/部分同步 1 家/);
+  assert.doesNotMatch(after,/最近读取失败或不完整/);
+});
+
 test('T08: an open dashboard moves the same ticket through 30 days, 3 days and expiry without a new read',()=>{
   const s=checkedShop(), at=now+30*day+1;
   s.snapshot.violations={records:[{...r,appeal_deadline:at}],complete:true,total:1,observedAt:now};

@@ -30,6 +30,7 @@ export function nextOverviewChange({metrics,stores,now}) {
     if(latest)consider((Math.floor(latest/1000)+1)*1000+30*day);
     for(const entry of [...Object.values(s.snapshot??{}),...Object.values(s.summary??{})]){
       if(entry?.observedAt)consider(operationsTimestamp(entry.observedAt)+30*day+1);
+      for(const at of Object.values(entry?.fieldObservedAt??{}))consider(operationsTimestamp(at)+30*day+1);
     }
   }
   return next;
@@ -87,8 +88,8 @@ function reminders(scope,board,funds,stores,records,unread) {
 }
 
 function incompleteAttempt(shop) {
-  const {deposit,funds}=shop.summary??{};
-  return Object.values(shop.summary??{}).some(x=>x?.failedAt || Object.keys(x?.fieldObservedAt??{}).length) ||
+  const {deposit,funds,...other}=shop.summary??{};
+  return Object.values(other).some(x=>x?.failedAt || Object.keys(x?.fieldObservedAt??{}).length) ||
     Object.values(shop.snapshot??{}).some(x=>['partial','failed'].includes(x?.attempt)) ||
     [deposit,funds].some(entry=>financeSyncInfo({entry,account:entry?.value?.deposit_account}).notices.length) ||
     deposit?.value?.flows_capped || deposit?.value?.refunds_capped || funds?.value?.funds?.payouts_capped;
@@ -153,7 +154,11 @@ export function overview(scope) {
   const pending=known(m.pending.length,eligible.length && eligible.every(s=>appealCoverage(s,scope.now)));
   const severe=rows=>rows.filter(({record})=>isSevere(record)).length;
   const partial=stores.filter(s=>lastSync(s) && (incompleteAttempt(s)||!appealCoverage(s,scope.now)||!replyCoverage(s,scope.now)||
-    ['growth','deposit','funds'].some(key=>!s.summary?.[key]?.observedAt||!currentReading(s.summary[key],scope.now)))).length;
+    ['growth','deposit','funds'].some(key=>{
+      const entry=s.summary?.[key];
+      return !entry?.observedAt || !currentReading(entry,scope.now) ||
+        Object.values(entry.fieldObservedAt??{}).some(observedAt=>!currentReading({observedAt},scope.now));
+    }))).length;
   return `<div class="overview web-shortcuts">
     ${reminders(scope,board,finance,storeParams,recParams,review.unread)}
     <section>${sectionHead('店铺盘面',shops(),'店铺管理')}

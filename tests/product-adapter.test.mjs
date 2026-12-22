@@ -109,16 +109,74 @@ test('single page retains exact IDs, zero inventory/sales, and decimal price uni
   assert.equal(result.context.sellerId,sellerId);assert.equal(JSON.stringify(result.context).includes('private-'),false);
 });
 
-test('product list uses the original zero defaults and trims exact IDs before joining exposure',async()=>{
+test('product list leaves missing prices and stock unknown and trims exact IDs before joining exposure',async()=>{
   const {read}=setup({listText:JSON.stringify({code:0,data:{total_product_count:1,products:[{
     product_id:' '+productId+' ',product_name:'默认测试商品',categories:[{id:' 077 ',name:'类目',level:3}]
   }]}})});
   const {products:[item]}=await read();
   assert.deepEqual(plain(item),{
-    id:productId,title:'默认测试商品',image:'',price:'',minPrice:'0',maxPrice:'0',promotionPrice:'',discount_ratio:'',
-    display_promotion:'',stock:0,categoryId:'077',categoryName:'类目',create_time:0,update_time:0,product_status:0,
+    id:productId,title:'默认测试商品',image:'',price:'',minPrice:null,maxPrice:null,promotionPrice:'',discount_ratio:'',
+    display_promotion:'',stock:null,categoryId:'077',categoryName:'类目',create_time:0,update_time:0,product_status:0,
     gmvInfos:{stats:{impression_cnt:42,product_card_ctr:0.125,pv:20,unit_sold_cnt:0}}
   });
+});
+
+test('catalog preserves zero prices, inventory, effective promotions and exact decimals without inventing a discount',async()=>{
+  const rows=[
+    {price_range:{min_sale_price:'1.25',max_sale_price:'2.75'}},
+    {total_available_stock:'0',price_range:{min_sale_price:1,max_sale_price:2,min_promotion_price:0,max_promotion_price:0,currency:'usd'},
+      effective_promotions:[{promotion_id:21,promotion_name:'活动',private_data:'PRIVATE'},{promotion_id:productId}]},
+    {price_range:{min_sale_price:0,max_sale_price:0,min_promotion_price:0,max_promotion_price:0},effective_promotions:[]},
+    {price_range:{min_sale_price:'10',max_sale_price:'20',min_promotion_price:'7.50',max_promotion_price:'15'},total_available_stock:11},
+    {price_range:{min_sale_price:'10',max_sale_price:'20',min_promotion_price:'7.50'},total_available_stock:-1},
+    {price_range:{min_sale_price:'1.234567890123456789',max_sale_price:'2'},total_available_stock:'1e2'}
+  ].map((item,i)=>({...item,product_id:String(i),product_name:'货品'}));
+  const listText=JSON.stringify({code:0,data:{total_product_count:rows.length,products:rows}}).replace('"1.234567890123456789"','1.234567890123456789');
+  const {read}=setup({listText});
+  const {products}=await read({captureCatalog:true,includeMetrics:false});
+  assert.deepEqual(plain(products.map(item=>item.discount_ratio)),['','折扣比例: 100%','','折扣比例: 25%','','']);
+  assert.deepEqual(plain(products[0].offer),{});
+  assert.equal(products[1].promotionPrice,'0');
+  assert.deepEqual(plain(products[1].offer),{stock:0,min_promotion_price:'0',max_promotion_price:'0',currency:'USD',
+    promotions:[{promotion_id:'21',promotion_name:'活动'},{promotion_id:productId}]});
+  assert.equal(products[2].minPrice,'0');
+  assert.equal(products[2].price,'0');
+  assert.deepEqual(plain(products[2].offer.promotions),[]);
+  assert.equal(products[3].offer.stock,11);
+  assert.equal(products[4].stock,null);
+  assert.equal(products[5].stock,null);
+  assert.equal(products[5].minPrice,'1.234567890123456789');
+  assert.doesNotMatch(JSON.stringify(products),/PRIVATE/);
+  assert.equal((await read({includeMetrics:false})).products[1].offer,undefined);
+});
+
+const automatic={performanceVersion:1,metricsOnly:true,metricsPage:0,metricsProductIds:[productId],dateRange:['2026-02-23','2026-03-02']};
+test('automatic performance refuses missing lists, duplicate IDs, foreign products and invalid pages',async()=>{
+  const item={meta:{product_id:productId},stats:{order_cnt:0}};
+  for(const data of [{},{items:null},{items:[item,item]},{items:[{...item,meta:{product_id:'123'}}]},
+    {items:[],list_control:{next_pagination:{total_page:2}}},{items:[item],list_control:{next_pagination:{total_page:0}}}]){
+    const {read}=setup({metricsText:JSON.stringify({code:0,data})});
+    await assert.rejects(read(automatic),/格式无效|不完整/);
+  }
+  const {read}=setup({metricsText:'{"code":0,"data":{"items":[]}}'});
+  assert.deepEqual(plain((await read(automatic)).stats),[]);
+  const nestedFailure=setup({metricsText:'{"code":0,"data":{"code":500,"items":[]}}'});
+  await assert.rejects(nestedFailure.read(automatic),/错误码 500/);
+  await assert.rejects(read({...automatic,metricsPage:1}),/不完整/);
+  await assert.rejects(read({...automatic,dateRange:['2026-02-29','2026-03-02']}),/时间范围/);
+});
+
+test('automatic performance preserves exact GMV tokens and classifies authentication, refusal and throttle without raw errors',async()=>{
+  const metricsText='{"code":0,"data":{"items":[{"meta":{"product_id":'+productId+'},"stats":{"gmv":{"amount":1.234567890123456789,"currency":"USD"}}}]}}';
+  assert.equal((await setup({metricsText}).read(automatic)).stats[0][1].gmv.amount,'1.234567890123456789');
+  for(const [status,code,field,value] of [[200,10000,'manualVerification',true],[401,0,'merchantStatus',401],[403,0,'merchantStatus',403],
+    [429,0,'rateLimited',true],[200,429,'rateLimited',true],[200,403,'merchantStatus',403]]){
+    const {sandbox}=setup({onFetch:()=>Response.json({code,message:'PRIVATE'},{status})});
+    const result=await sandbox.reader(automatic);
+    assert.equal(result.ok,false);
+    assert.equal(result[field],value);
+    assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+  }
 });
 
 test('page size caps at original 100 and uses no more than one product page',async()=>{

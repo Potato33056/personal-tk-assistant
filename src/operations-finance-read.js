@@ -1,13 +1,15 @@
 import {depositAccount, depositFlow, depositRefund, millisecond, payoutRecord, statementAmounts} from './operations-finance-values.js';
 
 // Each query goes through the same document, account, timeout and pacing checks
-// as the other first-page metrics. The only POST is a read-only order search.
+// as the other shop metrics. The only POST is a read-only order search.
 const margin = '/api/v1/seller/governance_margin/';
 const refundList = '/api/v1/finance/acquiring/security_deposit_refund/order/list';
 const pay = '/api/v1/pay/';
 const day = 86_400_000;
-const interrupted = error => error.scopeChanged || error.productReadMessage || error.manualVerification;
-const failureCode = error => error.rateLimited ? 'limited' : error.incomplete ? 'incomplete' : 'failed';
+const denied = error => error.merchantDenied && error.merchantStatus === 403;
+const interrupted = error => error.scopeChanged || error.manualVerification || (error.productReadMessage && !denied(error));
+const failureCode = error => denied(error) ? 'denied' : error.rateLimited ? 'limited' : error.incomplete ? 'incomplete' : 'failed';
+const stopped = error => !error.scopeChanged && (error.rateLimited || error.manualVerification || error.merchantStatus === 401);
 function incomplete() {
   throw Object.assign(new Error('记录不完整或单号重复，请保留上次数据。'), {incomplete:true});
 }
@@ -92,7 +94,7 @@ async function readRefunds(request, elapsed) {
   return {deposit_refunds:[...rows.values()], refunds_capped:true};
 }
 
-export async function readDeposit({request, passport, seller, region, elapsed}) {
+export async function readDeposit({request, passport, seller, region, elapsed, parts}) {
   const type = Number(seller.seller_type ?? seller.shop_type);
   const saleType = type === 1 ? 1 : type === 2 || seller.shop_biz_type === 5 ? 2 : null;
   if (!saleType) throw new Error('保证金账户类型未确认。');
@@ -102,21 +104,27 @@ export async function readDeposit({request, passport, seller, region, elapsed}) 
   const result = depositAccount(data, saleType);
   if (!data.opened) return {...result, deposit_flows:[], deposit_refunds:[]};
   const account = result.deposit_account;
-  try {
-    Object.assign(result, await readFlows(request, saleType, region, account.currency, elapsed));
-  } catch (error) {
-    if (interrupted(error)) throw error;
-    account.flows_error = failureCode(error);
-    if (error.rateLimited) {
-      account.refunds_error = 'skipped';
-      return result;
+  const refunds = !parts || parts.includes('deposit_refunds');
+  if (!parts || parts.includes('deposit_flows')) {
+    try {
+      Object.assign(result, await readFlows(request, saleType, region, account.currency, elapsed));
+    } catch (error) {
+      account.flows_error = failureCode(error);
+      if (parts && stopped(error)) {
+        if (refunds) account.refunds_error = 'skipped';
+        throw Object.assign(error, {partialValue:result});
+      }
+      if (interrupted(error)) throw error;
+      if (error.rateLimited) { account.refunds_error = 'skipped'; return result; }
     }
   }
+  if (!refunds) return result;
   try {
     Object.assign(result, await readRefunds(request, elapsed));
   } catch (error) {
-    if (interrupted(error)) throw error;
     account.refunds_error = failureCode(error);
+    if (parts && stopped(error)) throw Object.assign(error, {partialValue:result});
+    if (interrupted(error)) throw error;
   }
   return result;
 }
@@ -171,21 +179,31 @@ async function readPayouts(request, now, elapsed, payoutRateChars) {
   return {payouts:[...rows.values()], payouts_since:oldest, payouts_capped:true};
 }
 
-export async function readFunds({request, sellerId, now = Date.now, elapsed, payoutRateChars}) {
+export async function readFunds({request, sellerId, now = Date.now, elapsed, payoutRateChars, parts}) {
   const funds = {};
   let problem;
-  try {
-    funds.statement = await readStatement(request, sellerId);
-  } catch (error) {
-    if (interrupted(error) || error.rateLimited) throw error;
-    problem = error;
-    funds.statement_error = failureCode(error);
+  const payouts = !parts || parts.includes('payouts');
+  if (!parts || parts.includes('statement')) {
+    try {
+      funds.statement = await readStatement(request, sellerId);
+    } catch (error) {
+      if (interrupted(error) || error.rateLimited || (!payouts && !denied(error))) throw error;
+      problem = error;
+      funds.statement_error = failureCode(error);
+    }
   }
+  if (!payouts) return {funds};
   try {
     Object.assign(funds, await readPayouts(request, now, elapsed,payoutRateChars));
   } catch (error) {
+    // A statement refusal belongs to that endpoint even when payouts also fail.
+    const retain = funds.statement || funds.statement_error === 'denied';
+    if (parts && retain && stopped(error)) {
+      funds.payouts_error = failureCode(error);
+      throw Object.assign(error, {partialValue:{funds}});
+    }
     if (interrupted(error) || error.rateLimited) throw error;
-    if (!funds.statement) throw problem || error;
+    if (!retain && !denied(error)) throw problem || error;
     funds.payouts_error = failureCode(error);
   }
   return {funds};

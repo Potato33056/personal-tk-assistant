@@ -147,24 +147,27 @@ const withdrawn=row=>row.state==='full'||row.state==='manual';
 export function financeSyncInfo(row) {
   const {entry,account}=row;
   const data=entry?.value;
-  const notices=[];
+  const notices=[],earlier=[];
   if(!data) {
     if(entry?.failedAt)notices.push('读取失败');
-    return {notices};
+    return {notices,earlier};
   }
   const observed=entry.fieldObservedAt||{};
   const synced=row.synced;
   const payoutAt=Array.isArray(data.funds?.payouts)?observed.payouts??entry.observedAt:null;
   // The website receives only withdrawal rows from the deposit ledger.
   const flowAt=Array.isArray(data.withdrawals??data.deposit_flows)?observed.deposit_flows??entry.observedAt:null;
-  if(entry.failedAt)notices.push('读取失败，沿用上次');
+  if(entry.failedAt)notices.push(entry.observedAt?'读取失败，沿用上次':'读取失败');
   if(data.funds?.payout_dates_incomplete)notices.push('回款状态或时间待核对');
   for(const [value,key,field,label] of [[account,'flows_error','deposit_flows','流水'],[account,'refunds_error','deposit_refunds','退款'],
     [data.funds,'statement_error','statement','摘要'],[data.funds,'payouts_error','payouts','回款']]) {
-    if(observed[field])notices.push(label+'沿用上次');
+    // A successful retry can leave a different, healthy section on its own clock.
+    const retained=observed[field] || (value?.[key] && value[field]!=null);
+    if(value?.[key]==='denied')notices.push(label+'无读取权限'+(retained?'，沿用上次':''));
+    else if(retained)(value?.[key]?notices:earlier).push(label+'沿用上次');
     else if(value?.[key])notices.push(label+(value[key]==='skipped'?'已跳过':'未读全'));
   }
-  return {synced,payoutAt,flowAt,notices};
+  return {synced,payoutAt,flowAt,notices,earlier};
 }
 
 export function depositRow(shop,rates,now) {

@@ -1,7 +1,8 @@
 import {operationsShopKey} from './operations-model.js';
-import {matchesReceipt,syncDueShopMetrics} from './operations-summary-sync.js';
+import {matchesReceipt,summaryReceipt,summaryWriter,syncDueShopMetrics} from './operations-summary-sync.js';
 import {checkProductPreflight,createProductPages,productUploadBlock,reconcileCatalog,scheduleProductSync,uploadCatalog} from './operations-product-sync.js';
 import {readProducts,readSellerPageQuery} from './product-adapter.js';
+import {isRateLimited} from './shop-health-adapter.js';
 
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const stopped=()=>{throw Object.assign(new Error('商品读取已停止。'),{scopeChanged:true});};
@@ -98,15 +99,6 @@ export function createProductLoader({storedSession,local,request,now=Date.now,pa
   return {schedule,manual};
 }
 
-// Only the coordinates of the missing receipt are persisted. Sold items,
-// balances and merchant request URLs stay out of the retry state.
-async function summaryReceipt(local,send,scope,pendingKey,{sequence,group}) {
-  const answer=await send('summary/status',{...scope,sequence});
-  if(!Array.isArray(answer?.groups)&&answer?.groups!==null)return;
-  await local.remove(pendingKey);
-  return {saved:!!answer.groups?.includes(group)};
-}
-
 const critical=error=>error.scopeChanged||[401,403,409].includes(error.status);
 
 // A successful publication can make the next auto/start return "interval".
@@ -143,7 +135,7 @@ export async function checkAutomaticReceipts({chrome,request,connection,bound,no
 // A scheduled run gets a server-issued grant and a pinned seller document.
 // No iframe, cached product list or caller-supplied row can supply the count.
 export async function runAutomaticProducts({chrome,storedSession,request,connection,bound,autoId,healthEnabled,healthSynced,
-    now=Date.now,refreshRisks,read}) {
+    now=Date.now,refreshRisks,read,metricVersion}) {
   if(!connection?.credential||!autoId||!bound?.shop?.bindingKey||!Number.isInteger(bound.tabId))return {status:'disabled'};
   const {shop:site,tabId,url}=bound;
   const {bindingKey,sellerId,origin,region}=site;
@@ -200,25 +192,14 @@ export async function runAutomaticProducts({chrome,storedSession,request,connect
     await bound.assertCurrent();
     await check();
     const start=await send('summary/start',{autoId,shop:{bindingKey,sellerId,region,origin},observedAt,
-      financeVersion:1,...(items?{productVersion:1}:{})});
+      financeVersion:1,...(metricVersion===1?{metricVersion}:{}),...(items?{productVersion:1}:{})});
     if(start?.skipped)return result(start.skipped==='stale'?'changed':start.skipped==='unbound'?'unbound':'disabled');
     if(!Number.isSafeInteger(start?.sequence)||start.sequence<1||start.autoId!==autoId)return result('unconfirmed');
     const {sequence}=start;
-    async function save(patch) {
-      const marker={sequence,group:patch.group};
-      await local.set({[pendingKey]:marker});
-      let reply;
-      try {reply=await send('summary/finish',{key:scope.key,sequence,...patch});}
-      catch(error){if(critical(error))throw error;}
-      if(typeof reply?.saved!=='boolean'){
-        try{return await summaryReceipt(local,send,scope,pendingKey,marker);}catch(error){if(critical(error))throw error;return;}
-      }
-      await local.remove(pendingKey);
-      return reply;
-    }
+    const save=summaryWriter(local,send,scope,pendingKey,sequence);
     const count=await save({group:'count',observedAt,value:{count:total}});
     if(!count?.saved)return result('unconfirmed');
-    const metrics=await syncDueShopMetrics({bound:{...bound,documentId,assertPage,sourceUrl,payoutRateChars:start.payoutRateChars},
+    const metrics=metricVersion===1||start.metricVersion===1?'completed':await syncDueShopMetrics({bound:{...bound,documentId,assertPage,sourceUrl,payoutRateChars:start.payoutRateChars},
       clockKey:'operationsShopMetrics:'+id,local,save,now,read,accountScope:connection.credential,
       financeVersion:start.financeVersion,healthEnabled:healthEnabled!==false&&start.healthEnabled===true,healthSynced});
     if(['blocked','unconfirmed'].includes(metrics))return result(metrics);
@@ -231,7 +212,9 @@ export async function runAutomaticProducts({chrome,storedSession,request,connect
     return result(uploaded?.skip==='unconfirmed'?'unconfirmed':'partial');
   } catch(error) {
     if(critical(error))throw error;
+    if(error.merchantStatus===403)return result('denied');
     if(error.manualVerification)return result('blocked');
+    if(error.rateLimited)return result('limited');
     if((await local.get(pendingKey))[pendingKey])return result('unconfirmed');
     if(await productUploadBlock(account,scope,local,now())==='unconfirmed'){
       return result((await reconcile())?.status||'unconfirmed');
@@ -250,6 +233,8 @@ async function readCatalog({site,pageSize,readPage,check,pause}) {
     const response=await readPage({page,pageSize,expectedSellerId:site.sellerId,expectedOrigin:site.origin,
       expectedRegion:site.region,includeMetrics:false,storeList:true,reportShopCount:page===1,captureCatalog:true});
     await check();
+    if(response?.ok===false&&(response.rateLimited||isRateLimited(response.error)))throw Object.assign(new Error('商品读取限流。'),{rateLimited:true});
+    if(response?.merchantStatus===403)throw Object.assign(new Error('无商品读取权限。'),{merchantStatus:403});
     if(response?.readBlocked)throw Object.assign(new Error('请核对商家后台登录及验证状态。'),{manualVerification:true});
     if(response?.ok===false&&!response.scopeChanged)throw new Error('商品列表读取失败。');
     const data=response?.data;

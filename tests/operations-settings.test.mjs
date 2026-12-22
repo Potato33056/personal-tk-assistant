@@ -32,7 +32,7 @@ function fixture(...responses) {
     }
   });
   return {
-    calls, ready, listeners, toggle: host.querySelector('[data-ops-health-switch]'),
+    html:host.innerHTML, calls, ready, listeners, toggle: host.querySelector('[data-ops-health-switch]'),
     login: host.querySelector('a'), status: host.querySelector('#ops-settings-status'),
     retry: host.querySelector('[data-ops-settings-reload]'),productCalls,productReplies,
     auto:host.querySelector('[data-ops-product-auto]'),badges:host.querySelector('[data-ops-risk-badges]'),
@@ -107,6 +107,9 @@ test('session replacement invalidates a delayed read and detaches listeners on n
 test('155 independent account product switches use the server receipt and never activate health',async()=>{
   const ui=fixture(ok(session),enabled(false));
   await ui.ready;
+  assert.match(ui.html,/健康分、二审、违规和差评/);
+  assert.match(ui.html,/自动同步商品目录、可售库存、关联促销和商品经营指标/);
+  assert.match(ui.html,/本地今天及前 7 天。店铺经营数据、保证金和回款按各自的周期自动同步/);
   const read={type:'OPERATIONS_PRODUCT_FLAGS',contextEpoch:15,...scope};
   assert.deepEqual(ui.productCalls,[read]);
   assert.equal(ui.auto.disabled,false);

@@ -16,7 +16,7 @@ export function mountOperationsSettings(host, {
       aria-describedby="ops-settings-scope ops-settings-status" disabled>
   </label>
   <div class="ops-settings-note">
-    <p id="ops-settings-scope">此设置对同一星轨账号的所有采集浏览器生效。开启后，已绑定且未忽略的店铺可同步违规和差评。</p>
+    <p id="ops-settings-scope">此设置对同一星轨账号的所有采集浏览器生效。开启后，已绑定且未忽略的在用店铺可同步健康分、二审、违规和差评。</p>
     <p id="ops-settings-status" role="status"></p>
     <a href="app.html?view=account" target="_blank" rel="noopener noreferrer" hidden>登录星轨账号</a>
     <button type="button" data-ops-settings-reload hidden>重新读取</button>
@@ -26,7 +26,7 @@ export function mountOperationsSettings(host, {
     <input type="checkbox" role="switch" aria-label="商品自动同步" data-ops-product-auto
       aria-describedby="ops-auto-scope ops-products-status" disabled>
   </label>
-  <div class="ops-settings-note"><p id="ops-auto-scope">开启后，插件登录或卖家页就绪时自动检查已绑定店铺。请保持商家后台登录，已搁置的店铺暂停自动读取。</p></div>
+  <div class="ops-settings-note"><p id="ops-auto-scope">开启后自动同步商品目录、可售库存、关联促销和商品经营指标。经营指标默认读取本地今天及前 7 天。店铺经营数据、保证金和回款按各自的周期自动同步。请保持已绑定店铺的商家后台页面打开并登录。已搁置的店铺暂停自动读取。</p></div>
   <label class="settings-row">
     <span>商品风险徽标</span>
     <input type="checkbox" role="switch" aria-label="商品风险徽标" data-ops-risk-badges

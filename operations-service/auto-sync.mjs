@@ -16,27 +16,64 @@ export function liveAuto(lease,id,digest,now,permission,bindingKey) {
     lease.expiresAt>now && lease[permission]===true && (!bindingKey || lease.bindingKey===bindingKey);
 }
 
-async function windows(tx,key,site,flags,at) {
+// Older completed catalogs can supply the first set of insights immediately.
+// A missing page, stale generation or changed count cannot authorize a read.
+export function performanceWindow(run,count,prior,binding,at){
+  const total=count?.value?.count;
+  if(total===0)return {skip:'empty'};
+  if(total>9999)return {skip:'too_many'};
+  if(!run?.completed_at||run.cancelled||run.binding_key!==binding||count?.failedAt||
+    run.expected!==total||!productWindow(run,at).skip)return {skip:'incomplete'};
+  if(prior?.sequence===Number(run.sequence)&&prior.at>at)return {skip:'interval',nextSyncAt:prior.at};
+  return {};
+}
+
+async function windows(tx,key,site,flags,at,input,binding) {
   const health=flags.health_enabled && !site.ignored;
   const product=flags.product_auto_sync_enabled;
   const due=health && site.started_at!=null ? Number(site.started_at)+HEALTH_SYNC_INTERVAL : 0;
   // Empty and oversized catalogs never enter products/begin. Reuse the
   // six-hour preflight window only for the current confirmed automatic
   // count, without recording a full catalog or delaying a manual read.
-  const run=product && (await tx.query(`SELECT p.completed_at,p.started_at,p.cancelled,
-      CASE WHEN s.summary_request ? 'autoId' AND (s.summary_request->'groups') ? 'count'
-        THEN s.summary->'count' END AS count
+  const run=product && (await tx.query(`SELECT p.completed_at,p.started_at,p.cancelled,p.expected,p.sequence,p.binding_key,
+      s.summary->'count' AS count,s.summary_request ? 'autoId' AND (s.summary_request->'groups') ? 'count' AS automatic
     FROM operations_shops s LEFT JOIN operations_product_runs p USING(shop_key)
     WHERE s.shop_key=$1`,[key])).rows[0];
   const count=run?.count, total=count?.value?.count;
-  const noCatalog=!count?.failedAt && (total===0 || total>9999);
+  const noCatalog=run?.automatic&&!count?.failedAt && (total===0 || total>9999);
   const catalog=Math.max(productWindow(run,at).next_sync_at??0,noCatalog?count.observedAt+6*hour:0);
-  const nextSyncAt=Math.min(...[due,catalog].filter(t=>t>at));
+  const performance=input.performanceVersion===1;
+  const window=performance&&product&&performanceWindow(run,count,site.metric_sync?.performance,binding,at);
+  const nextSyncAt=Math.min(...[due,catalog,window?.nextSyncAt].filter(t=>t>at));
   return {healthEnabled:health && due<=at,productEnabled:product && catalog<=at,
+    ...(performance?{performanceVersion:1,performanceEnabled:product&&(catalog<=at||!window.skip)}:{}),
     ...(Number.isFinite(nextSyncAt)?{nextSyncAt}:{})};
 }
 
-export async function reserveAuto(tx,key,bindingKey,deviceId,deviceDigest,now) {
+const financeParts=['deposit','deposit_flows','deposit_refunds','statement','payouts'];
+
+// The product and health switches control their own modules. Finance is
+// opt-in per request, even with a client capable of independent reads.
+function metricWindow(input,state,healthAllowed,at,due) {
+  if(input.metricVersion!==1)return {};
+  const parts=['identity','sps','growth'];
+  if(input.financeVersion===1)parts.push(...financeParts);
+  if(healthAllowed)parts.push('health','violations');
+  const metricDue=[];
+  for(const part of parts){
+    const next=state.clocks?.[part]?.at;
+    if(!next||next<=at)metricDue.push(part);
+    else due.nextSyncAt=Math.min(due.nextSyncAt??Infinity,next);
+  }
+  return {metricVersion:1,metricDue,...(input.financeVersion===1?{financeVersion:1,payoutRateChars:32}:{})};
+}
+
+export function pauseMetrics(state,retry,at) {
+  if(retry==='blocked')state.blocked=true;
+  if(retry==='limited')state.limitedUntil=at+hour;
+}
+
+export async function reserveAuto(tx,key,bindingKey,deviceId,deviceDigest,now,input={}) {
   // Auto-discovery must not create a site or attach it to a different
   // grant. Refuse ambiguous memberships even if one grant matches.
   const {rows}=await tx.query(`SELECT b.binding_key,b.shelved FROM operations_binding_sites l
@@ -44,17 +81,29 @@ export async function reserveAuto(tx,key,bindingKey,deviceId,deviceDigest,now) {
   if(rows.length!==1 || rows[0].binding_key!==bindingKey)return {skipped:'unbound'};
   if(rows[0].shelved)return {skipped:'shelved'};
   const {rows:[flags]}=await tx.query('SELECT health_enabled,product_auto_sync_enabled FROM operations_owner WHERE singleton=1 FOR SHARE');
-  const {rows:[site]}=await tx.query('SELECT ignored,started_at,auto_sync FROM operations_shops WHERE shop_key=$1 FOR UPDATE',[key]);
+  const {rows:[site]}=await tx.query('SELECT ignored,started_at,auto_sync,metric_sync FROM operations_shops WHERE shop_key=$1 FOR UPDATE',[key]);
   if(!site)return {skipped:'unbound'};
   const at=now();
   const healthAllowed=flags.health_enabled && !site.ignored;
-  if(!healthAllowed&&!flags.product_auto_sync_enabled)return {skipped:flags.health_enabled?'ignored':'disabled'};
+  if(input.metricVersion!==1&&!healthAllowed&&!flags.product_auto_sync_enabled)return {skipped:flags.health_enabled?'ignored':'disabled'};
   if(site.auto_sync?.expiresAt>at)return {skipped:'busy',nextSyncAt:site.auto_sync.expiresAt};
-  const due=await windows(tx,key,site,flags,at);
-  if(!due.healthEnabled&&!due.productEnabled)return {skipped:'interval',nextSyncAt:due.nextSyncAt};
-  const result={autoId:randomBytes(16).toString('base64url'),expiresAt:at+hour,healthAllowed,...due};
-  await tx.query('UPDATE operations_shops SET auto_sync=$2 WHERE shop_key=$1',
-    [key,JSON.stringify({...result,deviceId,deviceDigest,bindingKey})]);
+  const state=site.metric_sync??{};
+  if(state.limitedUntil>at)return {skipped:'limited',nextSyncAt:state.limitedUntil};
+  if(state.blocked){
+    if((input.metricVersion!==1&&input.performanceVersion!==1)||input.resumeMetrics!==true)return {skipped:'blocked'};
+    delete state.blocked;
+    await tx.query("UPDATE operations_shops SET metric_sync=metric_sync-'blocked' WHERE shop_key=$1",[key]);
+  }
+  const due=await windows(tx,key,site,flags,at,input,bindingKey);
+  const metrics=metricWindow(input,state,healthAllowed,at,due);
+  if(metrics.metricDue?.length){
+    const {rows:[row]}=await tx.query("SELECT nextval('operations_summary_sequence') AS sequence");
+    metrics.metricSequence=Number(row.sequence);
+    state.request={sequence:metrics.metricSequence,deviceDigest,bindingKey,groups:[]};
+  }else if(!due.healthEnabled&&!due.productEnabled&&!due.performanceEnabled)return {skipped:'interval',nextSyncAt:due.nextSyncAt,...metrics};
+  const result={autoId:randomBytes(16).toString('base64url'),expiresAt:at+hour,healthAllowed,...due,...metrics};
+  await tx.query('UPDATE operations_shops SET auto_sync=$2,metric_sync=$3 WHERE shop_key=$1',
+    [key,JSON.stringify({...result,deviceId,deviceDigest,bindingKey,metricEnabled:!!metrics.metricSequence}),JSON.stringify(state)]);
   return result;
 }
 
@@ -62,12 +111,21 @@ export async function releaseAuto(tx,input,deviceDigest,now) {
   const {key,autoId}=input??{};
   if(typeof key!=='string'||typeof autoId!=='string')invalid();
   const {rows:[flags]}=await tx.query('SELECT health_enabled,product_auto_sync_enabled FROM operations_owner WHERE singleton=1 FOR SHARE');
-  const {rows:[site]}=await tx.query(`UPDATE operations_shops SET auto_sync=NULL
-    WHERE shop_key=$1 AND auto_sync->>'autoId'=$2 AND auto_sync->>'deviceDigest'=$3 RETURNING ignored,started_at`,
+  const {rows:[site]}=await tx.query(`SELECT ignored,started_at,auto_sync,metric_sync FROM operations_shops
+    WHERE shop_key=$1 AND auto_sync->>'autoId'=$2 AND auto_sync->>'deviceDigest'=$3 FOR UPDATE`,
     [key,autoId,deviceDigest]);
-  if(!site)return {released:false};
-  const {nextSyncAt}=await windows(tx,key,site,flags,now());
-  return {released:true,...(nextSyncAt?{nextSyncAt}:{})};
+  const at=now();
+  if(!site||site.auto_sync.expiresAt<=at)return {released:false};
+  const state=site.metric_sync??{};
+  if(site.auto_sync.metricVersion===1||site.auto_sync.performanceVersion===1)pauseMetrics(state,input.retry,at);
+  await tx.query('UPDATE operations_shops SET auto_sync=NULL,metric_sync=$2 WHERE shop_key=$1',[key,JSON.stringify(state)]);
+  if(state.blocked)return {released:true,blocked:true};
+  if(state.limitedUntil>at)return {released:true,nextSyncAt:state.limitedUntil};
+  const due=await windows(tx,key,site,flags,at,site.auto_sync,site.auto_sync.bindingKey);
+  const {metricDue}=metricWindow(site.auto_sync,state,flags.health_enabled&&!site.ignored,at,due);
+  if(metricDue?.length||(due.performanceEnabled&&!due.productEnabled))
+    due.nextSyncAt=Math.min(due.nextSyncAt??Infinity,at+5*60000);
+  return {released:true,...(due.nextSyncAt?{nextSyncAt:due.nextSyncAt}:{})};
 }
 
 // A status read never releases a reservation, overwrites data or extends
@@ -78,9 +136,10 @@ export async function readReceipt(tx,input,deviceDigest,now,summary) {
     (batchId!==undefined && (typeof batchId!=='string'||!batchId)))invalid();
   if(summary){
     if(typeof bindingKey!=='string')invalid();
-    const {rows:[site]}=await tx.query(`SELECT summary_request->'groups' AS groups FROM operations_shops
-      WHERE shop_key=$1 AND summary_request->>'bindingKey'=$2 AND summary_request->>'deviceDigest'=$3
-        AND summary_request->>'sequence'=$4`,[key,bindingKey,deviceDigest,String(sequence)]);
+    const {rows:[site]}=await tx.query(`SELECT receipt->'groups' AS groups FROM operations_shops
+      CROSS JOIN LATERAL (VALUES (summary_request),(metric_sync->'request')) AS receipts(receipt)
+      WHERE shop_key=$1 AND receipt->>'bindingKey'=$2 AND receipt->>'deviceDigest'=$3
+        AND receipt->>'sequence'=$4`,[key,bindingKey,deviceDigest,String(sequence)]);
     return {groups:site?.groups??null};
   }
   const {rows:[site]}=await tx.query(`SELECT finished_at,auto_sync,sync_batch->>'autoId' AS auto_id,sync_batch->>'expiresAt' AS expiry

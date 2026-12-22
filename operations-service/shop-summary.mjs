@@ -1,7 +1,8 @@
 import {isDeepStrictEqual} from 'node:util';
+import {createHash} from 'node:crypto';
 import {GROUP_RISK_LABEL} from '../src/operations-model.js';
 import {cleanFinance, mergeFinance} from './finance-summary.mjs';
-import {liveAuto} from './auto-sync.mjs';
+import {liveAuto,pauseMetrics} from './auto-sync.mjs';
 
 const groups = new Set(['count', 'identity', 'sps', 'growth', 'deposit', 'funds', 'health', 'violations']);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -13,7 +14,7 @@ function invalid() {
 
 // Accept only the normalized subset. No raw seller responses, product lists,
 // buyer data or upstream errors belong in the shared overview.
-export function cleanShopSummary(group, value, fixtureMode = false) {
+export function cleanShopSummary(group, value, fixtureMode = false, independent = false) {
   if (!object(value)) invalid();
   const result = {};
   switch (group) {
@@ -51,7 +52,7 @@ export function cleanShopSummary(group, value, fixtureMode = false) {
       })};
     case 'deposit':
     case 'funds':
-      return cleanFinance(group,value);
+      return cleanFinance(group,value,independent);
   }
   if (!Object.keys(result).length) invalid();
   return result;
@@ -81,7 +82,7 @@ export function mergeShopSummary(previous, group, observedAt, value) {
   return {value:{...previous.value, ...value}, observedAt, ...(Object.keys(fieldObservedAt).length ? {fieldObservedAt} : {})};
 }
 
-export async function startShopSummary(tx, key, bindingKey, deviceDigest, observedAt, now, financeVersion, productVersion, {autoId,autoSyncVersion}={}) {
+export async function startShopSummary(tx, key, bindingKey, deviceDigest, observedAt, now, financeVersion, productVersion, {autoId,autoSyncVersion,metricVersion}={}) {
   if (!timestamp(observedAt)) invalid();
   // Unlike a confirmed binding or health sync, a product read must never
   // create a site or link it to a grant. Lock grant before site as in unbind.
@@ -100,6 +101,7 @@ export async function startShopSummary(tx, key, bindingKey, deviceDigest, observ
       !liveAuto(site.auto_sync,autoId,deviceDigest,now(),'productEnabled',bindingKey)))return {skipped:'disabled'};
   const healthEnabled=flags.health_enabled && !site.ignored && (autoId===undefined||site.auto_sync.healthAllowed===true);
   const permission=negotiated?{healthEnabled,...(autoId===undefined?{}:{autoId})}:{};
+  if(metricVersion===1||(autoId!==undefined&&site.auto_sync.metricVersion===1))permission.metricVersion=1;
   const effective = Math.min(now(), observedAt);
   if (effective < Math.max(site.count?.failedAt || site.count?.observedAt || 0, site.pending?.effective || 0)) {
     return {skipped:'stale'};
@@ -109,7 +111,7 @@ export async function startShopSummary(tx, key, bindingKey, deviceDigest, observ
       'countTime', $4::jsonb, 'groups', '[]'::jsonb, 'financeVersion', $5::integer, 'productVersion', $6::integer) || $7::jsonb
     WHERE shop_key = $1 RETURNING summary_request`,
     [key, bindingKey, deviceDigest, JSON.stringify({reported:observedAt, effective}), financeVersion === 1 ? 1 : 0,
-      productVersion===1?1:0,JSON.stringify(negotiated?{...permission,autoSyncVersion:1}:{})]);
+      productVersion===1?1:0,JSON.stringify(negotiated?{...permission,autoSyncVersion:1}:permission)]);
   return {sequence:rows[0].summary_request.sequence,...permission,...(financeVersion === 1 ? {financeVersion:1,payoutRateChars:32} : {})};
 }
 
@@ -117,7 +119,8 @@ export async function finishShopSummary(tx, input, deviceDigest, now, fixtureMod
   const {key, sequence, group, observedAt, failed = false, value} = input || {};
   if (typeof key !== 'string' || !Number.isSafeInteger(sequence) || sequence < 1 || !groups.has(group) ||
       !timestamp(observedAt) || typeof failed !== 'boolean' || failed !== (value === undefined)) invalid();
-  const {rows:[shop]} = await tx.query(`SELECT summary, summary_request, auto_sync FROM operations_shops s
+  if(input.autoId!==undefined)return finishMetric(tx,input,deviceDigest,now,fixtureMode);
+  const {rows:[shop]} = await tx.query(`SELECT summary, summary_request, auto_sync, metric_sync FROM operations_shops s
     WHERE shop_key = $1 AND EXISTS (
       SELECT 1 FROM operations_binding_sites l JOIN operations_bindings b USING (binding_key)
       WHERE l.shop_key = s.shop_key AND l.binding_key = s.summary_request->>'bindingKey' AND NOT b.revoked
@@ -131,6 +134,11 @@ export async function finishShopSummary(tx, input, deviceDigest, now, fixtureMod
   }
   const summary = shop.summary || {};
   const count = group === 'count';
+  // A newer independent round must not be overwritten by late product
+  // reads. A negotiated product ticket authorizes count/catalog only.
+  if(!count && (request.metricVersion===1 || shop.metric_sync?.request?.sequence>sequence ||
+    (shop.auto_sync?.metricVersion===1&&shop.auto_sync.expiresAt>now()) ||
+    (financial[group]??[group]).some(part=>shop.metric_sync?.clocks?.[part]?.updatedAt+interval>now())))return {saved:false};
   if (!count && (!request.groups.includes('count') || summary.count?.failedAt)) return {saved:false};
   const cleaned = failed ? undefined : cleanShopSummary(group, value, fixtureMode);
   const previous = summary[group];
@@ -152,4 +160,98 @@ export async function finishShopSummary(tx, input, deviceDigest, now, fixtureMod
   await tx.query('UPDATE operations_shops SET summary = $1, summary_request = $2 WHERE shop_key = $3',
     [JSON.stringify(summary), JSON.stringify(request), key]);
   return {saved:true};
+}
+
+const financial={deposit:['deposit','deposit_flows','deposit_refunds'],funds:['statement','payouts']};
+const retryMinutes=[5,15,30,60];
+const interval=15*3600000;
+function clock(previous,failed,retry,at){
+  if(!failed||retry==='denied')return {updatedAt:at,at:at+interval};
+  if(retry==='blocked')return {updatedAt:at,at};
+  const failures=Math.min((previous?.failures??0)+1,retryMinutes.length);
+  return {updatedAt:at,at:at+retryMinutes[failures-1]*60000,failures};
+}
+
+// A detail retry must re-read the current deposit account, but cannot
+// refresh another list's clock or import data from a different currency.
+function updateParts(state,group,parts,previous,value,retry,at){
+  const clocks=state.clocks??={};
+  const deposit=group==='deposit',funds=group==='funds';
+  const old=previous?.value,account=value?.deposit_account;
+  const data=funds?value?.funds:value;
+  const issues=funds?data:account;
+  let partial=false,nextSyncAt=Infinity;
+  for(const part of financial[group]??[group]){
+    const detail=(deposit&&part!=='deposit')||funds;
+    const name=part.replace('deposit_','');
+    const error=name+'_error',cap=name+'_capped';
+    if(!parts.includes(part)&&!(deposit&&value&&(part==='deposit'||!account.opened))){
+      if(data?.[part]!==undefined||issues?.[error])return null;
+      if(deposit&&account&&(old?.deposit_currency!==value.deposit_currency ||
+          old?.deposit_account?.sale_type!==account.sale_type || !old?.deposit_account?.opened)){
+        delete clocks[part];
+        partial=true;
+      }
+      continue;
+    }
+    const capped=detail&&data?.[cap]===true;
+    const failed=!value || (detail&&data[part]===undefined) || (group==='health'&&value.health_score===null);
+    if(detail&&failed&&value)issues[error]??='failed';
+    partial ||= failed||capped;
+    const reason=issues?.[error]==='denied'?'denied':retry;
+    clocks[part]=clock(clocks[part],failed,reason,at);
+    nextSyncAt=Math.min(nextSyncAt,clocks[part].at);
+  }
+  return {nextSyncAt,partial};
+}
+
+async function finishMetric(tx,input,deviceDigest,now,fixtureMode){
+  const {key,sequence,autoId,group,observedAt,retry}=input;
+  const {rows:[site]}=await tx.query(`SELECT summary,auto_sync,metric_sync,ignored FROM operations_shops s
+    WHERE shop_key=$1 AND EXISTS (
+      SELECT 1 FROM operations_binding_sites l JOIN operations_bindings b USING(binding_key)
+      WHERE l.shop_key=s.shop_key AND l.binding_key=s.auto_sync->>'bindingKey' AND NOT b.revoked AND NOT b.shelved
+    ) FOR UPDATE`,[key]);
+  const lease=site?.auto_sync,state=site?.metric_sync,request=state?.request,at=now();
+  if(!request||sequence!==request.sequence||request.deviceDigest!==deviceDigest||
+    !liveAuto(lease,autoId,deviceDigest,at,'metricEnabled',request.bindingKey)||
+    ((group==='health'||group==='violations')&&(!lease.healthAllowed||site.ignored))||
+    (financial[group]&&lease.financeVersion!==1))return {saved:false};
+  const parts=(financial[group]??[group]).filter(part=>lease.metricDue.includes(part));
+  if(!parts.length)return {saved:false};
+  let value=input.failed?undefined:cleanShopSummary(group,input.value,fixtureMode,true);
+  // Keep a bounded receipt instead of copying the merchant lists into
+  // the ticket. A replay cannot extend a clock or advance backoff twice.
+  const digest=createHash('sha256').update(JSON.stringify([observedAt,retry,value])).digest('hex');
+  const receipt=request.receipts?.[group];
+  if(receipt)return receipt.digest===digest?receipt.result:{saved:false};
+  if(state.blocked||state.limitedUntil>at)return {saved:false};
+  const summary=site.summary??{},previous=summary[group];
+  const outcome=updateParts(state,group,parts,previous,value,retry,at);
+  if(!outcome)return {saved:false};
+  if(!value&&group==='funds'&&parts.length===1&&previous?.value)
+    value={funds:{[parts[0]+'_error']:['limited','denied'].includes(retry)?retry:'failed'}};
+  const effective=Math.min(at,observedAt);
+  const onlyErrors=value?.funds&&!value.funds.statement&&!value.funds.payouts;
+  const next=mergeShopSummary(previous,group,effective,onlyErrors?undefined:value);
+  if(!next)return {saved:false};
+  if(onlyErrors){
+    const funds={...previous?.value?.funds,...value.funds};
+    next.value={funds};
+    if(parts.length===1&&previous?.observedAt)delete next.failedAt;
+    if(previous?.observedAt&&!isDeepStrictEqual(previous.value,next.value))
+      next.readRevision=(previous.readRevision??0)+1;
+  }
+  const issues=next.value?.deposit_account??next.value?.funds;
+  const partial=outcome.partial||issues?.statement_error||issues?.payouts_error||issues?.flows_error||issues?.refunds_error;
+  pauseMetrics(state,retry,at);
+  const result={saved:true,...(partial?{partial:true}:{}),
+    ...(!state.blocked?{nextSyncAt:state.limitedUntil>at?state.limitedUntil:outcome.nextSyncAt}:{})};
+  request.groups.push(group);
+  request.receipts??={};
+  request.receipts[group]={digest,result};
+  summary[group]=next;
+  await tx.query('UPDATE operations_shops SET summary=$1,metric_sync=$2 WHERE shop_key=$3',
+    [JSON.stringify(summary),JSON.stringify(state),key]);
+  return result;
 }

@@ -14,7 +14,7 @@ const payoutRate = raw => typeof raw === 'string' && raw.length <= 32 &&
   /^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(raw) && Number.isFinite(Number(raw));
 const identifier = raw => typeof raw === 'string' && raw.length <= 96 && !!raw.trim() && !/[\x00-\x1f]/.test(raw);
 const attribute = raw => identifier(raw) || Number.isSafeInteger(raw);
-const problems = ['limited', 'failed', 'incomplete', 'skipped'];
+const problems = ['limited', 'failed', 'incomplete', 'skipped', 'denied'];
 const flag=n=>typeof n==='boolean';
 const problem=s=>problems.includes(s);
 const accountFields={
@@ -88,7 +88,7 @@ function deposit(value) {
   return result;
 }
 
-function funds(raw) {
+function funds(raw, independent) {
   check(record(raw));
   const {statement, payouts, payouts_since:since} = raw;
   const result = {};
@@ -110,12 +110,12 @@ function funds(raw) {
   }
   failure(raw,result,'statement_error',statement !== undefined);
   failure(raw,result,'payouts_error',payouts !== undefined);
-  check(result.statement || result.payouts);
+  check(result.statement || result.payouts || (independent && (result.statement_error || result.payouts_error)));
   return {funds:result};
 }
 
-export function cleanFinance(group, value) {
-  return group === 'deposit' ? deposit(value) : funds(value.funds);
+export function cleanFinance(group, value, independent=false) {
+  return group === 'deposit' ? deposit(value) : funds(value.funds,independent);
 }
 
 export function mergeFinance(previous, group, observedAt, value) {
@@ -137,13 +137,22 @@ export function mergeFinance(previous, group, observedAt, value) {
   };
   if (group === 'funds') {
     const next = {...value.funds};
+    for(const part of ['statement','payouts']){
+      const error=part+'_error';
+      if(next[part]===undefined && !next[error] && old.funds?.[error])next[error]=old.funds[error];
+    }
     keep(old.funds,next,'statement');
     keep(old.funds,next,'payouts',['payouts_since','payouts_capped']);
     result.value = {funds:next};
   } else if (value.deposit_account.opened && old.deposit_account?.opened &&
              old.deposit_currency === value.deposit_currency &&
              old.deposit_account.sale_type === value.deposit_account.sale_type) {
-    const next = {...value};
+    const next = {...value,deposit_account:{...value.deposit_account}};
+    for(const part of ['flows','refunds']){
+      const error=part+'_error';
+      if(next['deposit_'+part]===undefined && !next.deposit_account[error] && old.deposit_account[error])
+        next.deposit_account[error]=old.deposit_account[error];
+    }
     keep(old,next,'deposit_flows',['flows_capped']);
     keep(old,next,'deposit_refunds',['refunds_capped']);
     result.value = next;

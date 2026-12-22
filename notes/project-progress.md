@@ -1,5 +1,9 @@
 # 星轨项目进度总表
 
+**2026-12-22 · 自动同步第五阶段。** 本地已接入[商品经营、库存、关联促销及独立重试](operations-same-account-handoff.md#ops-auto-five-1222)，[梳理 D13～D24 真实来源和范围](operations-inventory.md#ops-auto-five-1222)。[本地模拟验收](ui-acceptance-checklist.md#ops-auto-five-1222)与真实店铺分开记录。未连接广州或比特，未改已交付包。第六阶段处理自有入口替换和旧数据兼容。
+
+**2026-12-21 · 自动同步第四阶段。** 第三阶段本地提交 `cebb9db`。[独立财务、经营采集和分项退避](operations-same-account-handoff.md#ops-auto-four-1221)已完成[本地模拟](ui-acceptance-checklist.md#ops-auto-four-1221)。第五阶段再核对商品经营字段、日期和关联来源 D13～D24。未申请官方接口、连接真店、发布广州或安装至比特。
+
 **2026-12-21 · 自动同步第三阶段。** 第二阶段本地提交 `06b51e1`。[登录后检查已授权店铺、合并同店任务、查询未确认回执](operations-same-account-handoff.md#ops-auto-three-1221)已完成[本地模拟](ui-acceptance-checklist.md#ops-auto-three-1221)。独立财务采集与分项重试留在第四阶段。未发布至广州，未安装至比特。
 
 **2026-12-21 · 自动同步第二阶段。** [本地改动与边界](operations-same-account-handoff.md#ops-auto-two-1221)覆盖运营大盘、健康评价、商品检测范围和财务读数。[验收记录](ui-acceptance-checklist.md#ops-auto-two-1221)使用模拟店。未启动全量自动同步，未部署或更新已交付扩展，未操作比特。

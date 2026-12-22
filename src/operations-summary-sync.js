@@ -5,7 +5,7 @@ import {uploadCatalog} from './operations-product-sync.js';
 
 const interval = 15 * 60 * 60 * 1000;
 const backoff = [5, 15, 30, 60].map(minutes => minutes * 60000);
-const groups = ['identity', 'sps', 'growth', 'deposit', 'funds', 'health', 'violations'];
+export const groups = ['identity', 'sps', 'growth', 'deposit', 'funds', 'health', 'violations'];
 const changed = () => Object.assign(new Error('首屏所属的账号、页面或店铺已切换。'), {scopeChanged:true});
 
 export function matchesReceipt({sourceUrl, rawCount}, context, total, shop) {
@@ -20,7 +20,32 @@ export function matchesReceipt({sourceUrl, rawCount}, context, total, shop) {
     matches('page_number', '1') && matches('tab_id', '2');
 }
 
-// Keep the same per-site clocks for manual and scheduled first-page reads.
+// Save only the receipt coordinates. A missing reply may mean the service
+// already committed the data, so query its decision before another attempt.
+export async function summaryReceipt(local,send,scope,pendingKey,{sequence,group}) {
+  const answer=await send('summary/status',{...scope,sequence});
+  if(!Array.isArray(answer?.groups)&&answer?.groups!==null)return;
+  await local.remove(pendingKey);
+  return {saved:!!answer.groups?.includes(group)};
+}
+
+export function summaryWriter(local,send,scope,pendingKey,sequence,autoId) {
+  return async patch=>{
+    const marker={sequence,group:patch.group};
+    await local.set({[pendingKey]:marker});
+    let reply;
+    try {reply=await send('summary/finish',{key:scope.key,sequence,...(autoId?{autoId}:{}),...patch});}
+    catch(error){if(error.scopeChanged||[401,403,409].includes(error.status))throw error;}
+    if(typeof reply?.saved!=='boolean'){
+      try{return await summaryReceipt(local,send,scope,pendingKey,marker);}
+      catch(error){if(error.scopeChanged||[401,403,409].includes(error.status))throw error;return;}
+    }
+    await local.remove(pendingKey);
+    return reply;
+  };
+}
+
+// Compatibility with services that only support product-linked summaries.
 export async function syncDueShopMetrics({bound, clockKey, local, save, now, accountScope, read = readShopMetric,
   pace = shopHealthPacer(), financeVersion = 0, healthEnabled = true, healthSynced = false}) {
   const clocks = (await local.get(clockKey))[clockKey] || {};
@@ -121,7 +146,7 @@ export function createShopSummarySync({chrome, storedSession, request, bindSelle
         await bound.assertCurrent();
         await assertPage();
         const start = await request(connection, 'summary/start', {
-          shop:{bindingKey, sellerId, region, origin}, observedAt:startedAt, financeVersion:1, autoSyncVersion:1,
+          shop:{bindingKey, sellerId, region, origin}, observedAt:startedAt, financeVersion:1, autoSyncVersion:1, metricVersion:1,
           ...(catalog && !catalog.closed ? {productVersion:1}:{})
         });
         if (!Number.isSafeInteger(start?.sequence) || start.sequence < 1) return;
@@ -141,6 +166,7 @@ export function createShopSummarySync({chrome, storedSession, request, bindSelle
               refresh:async()=>refreshRisks?.(connection,bound,assertPage)});
           });
         } else catalog?.discard();
+        if (start.metricVersion === 1) return;
         const metricScope = {...bound, documentId:frame.documentId, sourceUrl:receipt.sourceUrl,
           payoutRateChars:start.payoutRateChars, assertPage};
         await syncDueShopMetrics({bound:metricScope, clockKey, local:chrome.storage.local, now, save, read,

@@ -502,7 +502,7 @@ export function renderWebsite(scope,{demo,empty,targets,guest=false,hasPluginSit
   return `<div class="operations-results">
     ${empty ? firstUse(demo,guest,hasPluginSite) : ''}
     <div class="web-title"><h2 tabindex="-1">${page==='products'&&scope.view.tab==='all'?'店铺商品':pages[page]}</h2>${demo?'<span>演示数据</span>':''}
-      ${page==='shops'&&scope.shops.length?'<p class="web-store-about">点击店名可查看各项记录。顶部四项按在用店铺统计。搁置后保留绑定和历史，保证金照常同步，可在「已搁置」中还原。</p>':''}
+      ${page==='shops'&&scope.shops.length?'<p class="web-store-about">点击店名可查看各项记录。顶部四项按在用店铺统计。搁置后保留绑定和历史，暂停自动同步，可在「已搁置」中还原。</p>':''}
       ${page==='health'&&scope.shops.length?healthHelp(scope):''}
       ${scope.view.shop ? '<a href="/tk/shops" data-ops-all>返回店铺列表</a>' : ''}</div>
     ${empty && !scope.shops.length ? '' : ['products','keywords','penalty-library'].includes(page)?productMarkup(scope):['deposits','funds'].includes(page) && scope.shops.length ? financePage(scope) :

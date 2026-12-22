@@ -96,12 +96,15 @@
   }
   function lockPage(){if(storedOverflow===null){storedOverflow=document.documentElement.style.overflow;document.documentElement.style.overflow='hidden';}}
   function unlockPage(){if(storedOverflow!==null){document.documentElement.style.overflow=storedOverflow;storedOverflow=null;}}
-  let observation=0;
+  let observation=0,firstObservationInDocument=true;
   function observeOperationsShop(){
     if(stopped||!policy?.canReadProducts||navigator.onLine===false)return;
     const url=location.href, ticket=++observation;
     void contextUpdate.then(()=>{
-      if(!stopped&&ticket===observation&&location.href===url)void send({type:'OPERATIONS_AUTO',contextEpoch:epoch});
+      if(!stopped&&ticket===observation&&location.href===url){
+        void send({type:'OPERATIONS_AUTO',contextEpoch:epoch,...(firstObservationInDocument?{resumeMetrics:true}:{})});
+        firstObservationInDocument=false;
+      }
     });
   }
   function destroyFrame(){frame?.remove();frame=null;drawer?.remove();drawer=null;busy=false;retiring=false;panelId='';panelProof='';unlockPage();entry?.setAttribute('aria-expanded','false');}

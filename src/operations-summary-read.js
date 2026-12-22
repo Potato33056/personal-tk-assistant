@@ -8,8 +8,7 @@ import {
 } from './shop-health-adapter.js';
 import {normalizeHealthScore, normalizeViolationResponse} from './shop-health-model.js';
 
-// Aurora v3.3.2 pluginShopSummary and pluginShopMetricsFetch. Only these
-// first-page parameters may be reused, and only inside the current seller tab.
+// Only these parameters may be reused inside the current seller tab.
 const queryFields = [
   'locale', 'language', 'oec_seller_id', 'aid', 'app_name', 'fp', 'device_platform',
   'cookie_enabled', 'screen_width', 'screen_height', 'browser_language', 'browser_platform',
@@ -83,19 +82,44 @@ function normalizeSps(release, beta, preview) {
   throw new Error('SPS 分数无效，保留上次结果。');
 }
 
-function sourceContext({shop, tabId, url, sourceUrl}) {
+// A local seller page can use a regional cross-border API. Match the page
+// against the verified shop country, never infer an API from the page host.
+function matchesSellerPage(page, region) {
+  const match = /^seller(?:[.-]([a-z]{2}))?\.(tiktokshopglobalselling|tiktokglobalshop|tiktokshop|tiktok|tokopedia)\.com$/.exec(page.hostname);
+  if (!match || (match[2] === 'tokopedia' && region !== 'ID')) return false;
+  const codes = ['GB','UK'].includes(region) ? ['GB','UK'] : [region];
+  const sameRegion = code => codes.includes(code.toUpperCase());
+  return (!match[1] || sameRegion(match[1])) && page.searchParams.getAll('shop_region').every(sameRegion);
+}
+
+function sourceContext({shop, tabId, documentId, url, sourceUrl, independent, pageContext}) {
   let page, source;
   try {
     page = new URL(url);
-    source = new URL(sourceUrl);
+    if (independent !== true) source = new URL(sourceUrl);
   } catch { throw changed(); }
   const region = country(shop);
   const origins = [merchantApiOrigin({region, local: true}), merchantApiOrigin({region, local: false})];
   const sellerHosts = /^(?:seller[.-][a-z0-9-]+\.tiktok\.com|seller(?:[.-][a-z0-9-]+)?\.tiktokshopglobalselling\.com|seller-id\.tokopedia\.com)$/;
   if (!Number.isInteger(tabId) || !shop.bindingKey || !/^\d+$/.test(shop.sellerId) ||
-      page.protocol !== 'https:' || page.port || page.username || page.password || !sellerHosts.test(page.hostname) ||
+      page.protocol !== 'https:' || page.port || page.username || page.password ||
       page.searchParams.getAll('oec_seller_id').some(id => id !== shop.sellerId) ||
-      source.username || source.password || !origins.includes(source.origin) || source.origin !== shop.origin ||
+      !origins.includes(shop.origin)) throw changed();
+  if (independent === true) {
+    if (tabId <= 0 || typeof documentId !== 'string' || !documentId.trim() ||
+        !matchesSellerPage(page, region) || /^\/affiliate(?:\/|$)/i.test(page.pathname) ||
+        ['seller_id','shop_id'].some(key => page.searchParams.getAll(key).some(id => id !== shop.sellerId)) ||
+        (pageContext != null && (pageContext.sellerId !== shop.sellerId ||
+          ![page.origin, shop.origin].includes(pageContext.origin)))) throw changed();
+    const query = new URLSearchParams({locale:'zh-CN', language:'zh-CN', aid:'6556',
+      app_name:'i18n_ecom_shop', device_platform:'web', oec_seller_id:shop.sellerId});
+    for (const key of queryFields) {
+      const value = pageContext?.query?.[key];
+      if (key !== 'oec_seller_id' && typeof value === 'string' && value.trim()) query.set(key, value.trim());
+    }
+    return {page, query};
+  }
+  if (!sellerHosts.test(page.hostname) || source.username || source.password || source.origin !== shop.origin ||
       source.pathname !== '/api/v1/product/local/products/list' ||
       source.searchParams.getAll('oec_seller_id').length !== 1 ||
       source.searchParams.get('oec_seller_id') !== shop.sellerId) throw changed();
@@ -132,10 +156,13 @@ async function fetchMetricInPage(pageUrl, request) {
   let payload;
   try { payload = JSON.parse(text); } catch { /* Never include raw page text in the error. */ }
   const success = [0,'0'].includes(payload?.code) || payload?.message === 'success';
-  return {...meta, challenge:challenge || Number(payload?.code) === 10000, subject:success ? subject(payload.data) : ''};
+  const rateLimited = Number(payload?.code) === 429 ||
+    /\b429\b|rate.?limit|too many requests|请求(过于|太)频繁|访问频繁/i.test(String(payload?.message || ''));
+  return {...meta, challenge:challenge || Number(payload?.code) === 10000, rateLimited,
+    subject:success && !rateLimited ? subject(payload.data) : ''};
 }
 
-function checkedPayload(response) {
+function checkedPayload(response, independent) {
   if (response === null) throw changed();
   if (!response) throw new Error('商家页面未返回店铺指标。');
   let payload;
@@ -143,19 +170,30 @@ function checkedPayload(response) {
   if (response.challenge || Number(payload?.code) === 10000) {
     throw Object.assign(new Error('请在商家后台完成人工验证。'), {manualVerification: true});
   }
-  if (isRateLimited({status:response.status, message:payload?.message})) {
+  if (response.rateLimited || Number(payload?.code) === 429 || isRateLimited({status:response.status, message:payload?.message})) {
     throw Object.assign(new Error('商家平台请求过于频繁。'), {rateLimited: true});
+  }
+  if (independent && [401, 403].includes(response.status)) {
+    const message = '商家后台拒绝读取店铺指标（HTTP ' + response.status + '）。';
+    throw Object.assign(new Error(message), {merchantDenied:true, merchantStatus:response.status, productReadMessage:message});
   }
   if (!response.ok) throw new Error('店铺指标 HTTP ' + response.status);
   successfulData(payload);
   return payload;
 }
 
-export async function readShopMetric(bound, group, {pace = shopHealthPacer(), readInPage, accountScope, now, financeVersion} = {}) {
+export async function readShopMetric(bound, group, {pace = shopHealthPacer(), readInPage, accountScope, now, financeVersion, parts} = {}) {
   const financial = financeVersion === 1 && (group === 'deposit' || group === 'funds');
   if (!financial && !Object.hasOwn(paths, group) && !['health', 'violations'].includes(group)) throw new Error('不支持该店铺指标。');
   const {shop, tabId, url, assertCurrent, assertPage = assertCurrent} = bound;
   const {page, query} = sourceContext(bound);
+  const independent = bound.independent === true;
+  if (financial && independent) {
+    const allowed = group === 'deposit' ? ['deposit','deposit_flows','deposit_refunds'] : ['statement','payouts'];
+    if (parts === undefined) parts = allowed;
+    if (!Array.isArray(parts) || !parts.length || new Set(parts).size !== parts.length ||
+        parts.some(part => !allowed.includes(part))) throw new Error('资金读取分项无效。');
+  }
   const started = Date.now();
   const deadline = started + 180000;
   const health = group === 'health' || group === 'violations';
@@ -195,15 +233,15 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
       await assertPage();
       return checkedPayload(response);
     }
-    const result = spec.kind === 'passport' && response.ok && !response.challenge
-      ? response.subject : checkedPayload(response);
+    const result = spec.kind === 'passport' && response.ok && !response.challenge && !response.rateLimited
+      ? response.subject : checkedPayload(response, independent);
     await assertPage();
     return result;
   }
 
   // The product receipt pins this document and checks the binding before the
   // round. Recheck the live seller before releasing each result to any reader.
-  if (bound.documentId) await assertPage();
+  if (bound.documentId && !independent) await assertPage();
   else await assertCurrent();
   const owner = {accountScope, now, verifyIdentity: assertCurrent};
   let value;
@@ -211,10 +249,17 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
     const {seller} = (await request({}, paths.identity)).data;
     if (String(seller?.seller_id) !== shop.sellerId || seller.shop_region !== country(shop)) throw changed();
     const context = {seller, sellerId:shop.sellerId, region:country(shop), now, payoutRateChars:bound.payoutRateChars,
+      parts:independent ? parts : undefined,
       elapsed:() => Date.now() - started,
       request:async (path, params, body) => (await request(params, path, body)).data,
       passport:() => request({aid:query.get('aid') || '6556', language:'en', get_info_type:'2'}, '/passport/account/info/v2/')};
-    value = await (group === 'deposit' ? readDeposit(context) : readFunds(context));
+    try {
+      value = await (group === 'deposit' ? readDeposit(context) : readFunds(context));
+    } catch (error) {
+      // A challenge stops merchant traffic. Only check the pinned tab locally.
+      if (error.partialValue) await assertPage();
+      throw error;
+    }
   } else if (group === 'identity') {
     // The paired regions are validated in offline parity tests only. They are
     // not needed for the shop list and must never enter an upload.

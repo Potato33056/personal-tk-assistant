@@ -2,6 +2,7 @@ import {PRODUCT_FP_ALGO,productImageAddress} from '../src/operations-product-fin
 import {infringementKey,matchesTkCheckTarget,parseInfringementReceipt} from '../src/operations-infringement-result.js';
 import {catalogView,riskTotals,penaltyProductsFor,keywordStatus,identicalProductWarning,brandCountry} from './web-product-model.js';
 import {productFlags,matchesOwnCheck} from './product-sync.mjs';
+import {normalizeProductOffer,normalizeProductStats} from '../src/operations-product-values.js';
 
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
 const clean=value=>typeof value==='string'?value.trim():'';
@@ -243,10 +244,16 @@ export function applyIdenticalWarnings(products,prints) {
 }
 
 // Keep the owner's model assessments distinct from platform findings.
-async function inventory(db,{summary=false,full=false,includeRemarks=false,source}={}) {
+async function inventory(db,{summary=false,full=false,includeRemarks=false,includePerformance=false,source}={}) {
   const {rows:sites}=await db.query(`SELECT s.shop_key AS key,s.region,r.last_complete,r.completed_at,r.expected,
     ${summary?'(SELECT count(*)::integer FROM operations_products p WHERE p.shop_key=s.shop_key AND NOT p.removed) AS present,':''}
     ${includeRemarks?'s.web_remark,':''}
+    ${includePerformance?`CASE WHEN EXISTS (SELECT 1 FROM operations_binding_sites l JOIN operations_bindings b USING(binding_key)
+      WHERE l.shop_key=s.shop_key AND NOT b.revoked AND b.binding_key=s.metric_sync->'performance'->>'bindingKey')
+      THEN jsonb_strip_nulls(jsonb_build_object(
+        'observedAt',s.metric_sync->'performance'->'observedAt','partial',s.metric_sync->'performance'->'partial',
+        'failedAt',s.metric_sync->'performance'->'failedAt','emptyAt',s.metric_sync->'performance'->'emptyAt'))
+      END AS performance,`:''}
     NOT EXISTS(SELECT 1 FROM operations_binding_sites l JOIN operations_bindings g USING(binding_key)
       WHERE l.shop_key=s.shop_key AND NOT g.revoked AND NOT g.shelved) AS shelved,
     r.started_at,r.cancelled,s.summary->'count'->'value'->'count' AS quantity FROM operations_shops s
@@ -326,6 +333,7 @@ async function inventory(db,{summary=false,full=false,includeRemarks=false,sourc
     const incomplete=!!s.started_at&&!s.completed_at&&!s.cancelled || active!=null &&
       (active!==s.expected || s.quantity!=null&&active!==s.quantity);
     return {key:s.key,active,...(s.web_remark?{remark:s.web_remark}:{}),...(s.shelved?{shelved:true}:{}),
+      ...(s.performance?{performance:s.performance}:{}),
       completedAt:Number(s.last_complete)||null,incomplete,tooMany:s.quantity>9999};
   })};
 }
@@ -359,7 +367,35 @@ export async function productPage(db,view,source) {
   if(view?.page==='keywords')return catalogView({keywords:await keywords(db,true)},view);
   if(view?.page==='penalty-library')return catalogView({brands:await brands(db,true)},view);
   if(view?.page!=='products')fail(400,'请指定商品页面。');
-  return catalogView(await inventory(db,{includeRemarks:true,source}),view);
+  const all=view.tab==='all';
+  const page=catalogView(await inventory(db,{includeRemarks:true,includePerformance:all,source}),view);
+  if(!all||!page.visible.length)return page;
+  // Read the extra fields only for this page, pinned to the same site, ID
+  // and completed catalog. Risk summaries, badge reads and exports stay lean.
+  const sites=new Map(page.sites.map(site=>[site.key,site]));
+  const ids=page.visible.map(({key,product_id},i)=>({i,key,product_id,stamp:sites.get(key)?.completedAt}));
+  const {rows}=await db.query(`SELECT v.i,p.item->'offer' AS offer,p.item->'offerObservedAt' AS stamp,
+      CASE WHEN p.performance->>'bindingKey'=r.binding_key AND r.binding_key=s.metric_sync->'performance'->>'bindingKey'
+        THEN p.performance END AS performance
+    FROM jsonb_to_recordset($1::jsonb) v(i int,key text,product_id text,stamp bigint)
+    JOIN operations_products p ON p.shop_key=v.key AND p.product_id=v.product_id
+    JOIN operations_product_runs r ON r.shop_key=p.shop_key AND r.last_complete=v.stamp
+    JOIN operations_shops s ON s.shop_key=p.shop_key
+    JOIN operations_binding_sites l ON l.shop_key=p.shop_key AND l.binding_key=r.binding_key
+    JOIN operations_bindings b ON b.binding_key=l.binding_key AND NOT b.revoked`,[JSON.stringify(ids)]);
+  for(const {i,offer,stamp,performance} of rows){
+    const p=page.visible[i],values=normalizeProductOffer(offer);
+    if(Object.keys(values).length){
+      p.offer=values;
+      if(Number.isSafeInteger(stamp))p.offerObservedAt=stamp;
+    }
+    if(!performance||!Number.isSafeInteger(performance.observedAt)||
+       performance.observedAt!==sites.get(p.key)?.performance?.observedAt)continue;
+    const {dateRange,timeZone,observedAt,stats}=performance;
+    if(Array.isArray(dateRange)&&dateRange.length===2&&dateRange.every(day=>/^\d{4}-\d\d-\d\d$/.test(day))&&typeof timeZone==='string')
+      p.performance={dateRange,timeZone,observedAt,stats:normalizeProductStats(stats)};
+  }
+  return page;
 }
 
 export async function badgeRows(db,input,{statusOnly=false,source}={}) {

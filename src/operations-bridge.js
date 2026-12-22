@@ -90,7 +90,7 @@ async function operationsRequest(connection, route, input) {
   return response;
 }
 
-export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, readHealth, isMerchant, discoverSellers, now = () => Date.now()}) {
+export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, readHealth, readMetric, isMerchant, discoverSellers, now = () => Date.now()}) {
   const pending = new Map();
   const local = chrome.storage.local;
   const storedSession = () => readOperationsSession(chrome);
@@ -186,7 +186,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   const products=createProductRiskBridge({chrome,storedSession,request,bindSeller,isMerchant,now});
   const penalty=createPenaltyFlow({local,storedSession,request,now});
   const automatic=discoverSellers && createAutoSync({chrome,storedSession,request,discoverSellers,
-    observeSeller,cachedSeller,collect,checkReceipt,refreshRisks:products.refresh,now});
+    observeSeller,cachedSeller,collect,checkReceipt,refreshRisks:products.refresh,now,readMetric});
   // An extension update can retain a login from before automatic scheduling.
   // Probe its service once per worker, without rewriting the login or triggering UI login events.
   let negotiated;
@@ -321,7 +321,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     await local.remove(key);
     if(receipt.saved===true)return {saved:true,problems:[],recordCount:null};
   }
-  async function collect(connection, bound, {force = false,autoId} = {}) {
+  async function collect(connection, bound, {force = false,autoId,onSnapshot} = {}) {
     const key = operationsShopKey(bound.shop);
     const modern=!!autoId||await supportsAuto(connection);
     const clockKey = syncKey(connection, bound.shop)+(modern?':'+bound.shop.origin:'');
@@ -330,7 +330,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     if (active) {
       const result = await active.work;
       if (key !== active.key || (force && !active.force && ['interval', 'disabled'].includes(result.skipped))) {
-        return collect(connection, bound, {force,autoId});
+        return collect(connection, bound, {force,autoId,onSnapshot});
       }
       return result;
     }
@@ -403,6 +403,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         if(!result)throw error;
       }
       if (result.saved === true) await local.set({[clockKey]: {lastSentAt: now(), nextSyncAt}});
+      if(result.saved===true)onSnapshot?.(snapshot);
       if(result.penaltySample&&result.saved===true&&!rateLimited) {
         // Receipt for this primary read is final. An optional fixture
         // lookup cannot fail or replay the primary sync.
@@ -554,7 +555,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     if(message.type==='OPERATIONS_PRODUCT_RISKS')return products.load(message,sender);
     if (message.type === 'OPERATIONS_WEBSITE_HANDOFF') {
       const connection = await navigator.locks.request(authLock, () => redeemWebsiteLogin(message, sender));
-      void trigger(connection).catch(() => {});
+      void trigger(connection,{resumeMetrics:true}).catch(() => {});
       return null;
     }
     if (message.type === 'OPERATIONS_AUTO') {
@@ -570,7 +571,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       });
       const connection = await storedSession();
       if (!connection) return {skipped: 'login'};
-      return trigger(connection,{page:{sender,epoch}});
+      return trigger(connection,{page:{sender,epoch},resumeMetrics:message.resumeMetrics===true});
     }
     if (!fromApp(sender)) throw new Error('请在星轨工作台操作。');
     if (message.type === 'OPERATIONS_LOGIN' || message.type === 'OPERATIONS_OPEN_LOGIN') {
@@ -585,7 +586,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
           throw Object.assign(new Error('另一页面已登录，已保留当前账号。'), {status:409});
         return signIn(origin, 'login', {username: message.username, password: message.password});
       });
-      void trigger(connection).catch(() => {});
+      void trigger(connection,{resumeMetrics:true}).catch(() => {});
       return {origin, username: connection.username};
     }
     if (message.type === 'OPERATIONS_LOGOUT') {
@@ -709,7 +710,11 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         throw new Error('当前店铺已切换，请重新操作。');
       }
       await bound.assertCurrent();
-      if (message.type === 'OPERATIONS_SYNC') return collect(connection, bound, {force: true});
+      if (message.type === 'OPERATIONS_SYNC') {
+        const sync=await collect(connection,bound,{force:true});
+        if(automatic&&!sync.rateLimited)void trigger(connection,{bound,resumeMetrics:true}).catch(()=>{});
+        return sync;
+      }
       const result = await healthRequest(connection, 'shops/bind', {shop: bound.shop,
         ...(message.rebindTicket?{rebindTicket:message.rebindTicket}:{})}, UNCONFIRMED_BIND);
       if (!result?.shop || result.error || result.shop.key !== message.key || operationsShopKey(result.shop) !== message.key) {
@@ -719,8 +724,11 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       await chrome.storage.session.set({[tabKey]: {id: sender.tab.id, url: bound.url, epoch: message.contextEpoch}});
       // The confirmed binding is part of the already requested manual sync.
       try {result.sync = await collect(connection, bound, {force: true});}
-      catch (error) {result.sync = {error: error.message};}
-      if(automatic)void trigger(connection,{bound}).catch(()=>{});
+      catch (error) {
+        result.sync = {error: error.message};
+        if(error.scopeChanged||error.manualVerification||error.productReadMessage||error.rateLimited)return result;
+      }
+      if(automatic&&!result.sync.rateLimited)void trigger(connection,{bound,resumeMetrics:true}).catch(()=>{});
       return result;
     }
     throw new Error('未知运营中心操作。');

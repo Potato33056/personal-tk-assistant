@@ -16,7 +16,8 @@ const products = Array.from({length:5},(_,i)=>({
   product_id:String(9007199254740993010n+BigInt(i)),product_name:'本地模拟商品 '+(i+1),
   categories:[{level:3,id:'9007199254740993901',name:'模拟类目'}],
   total_sku_count:2,skus:[{seller_sku:'fixture-'+i},{seller_sku:'PRIVATE'}],
-  price_range:{min_sale_price:'0.10',max_sale_price:'15.50'},product_status:2,
+  price_range:{min_sale_price:'0.10',max_sale_price:'15.50',currency:'THB',min_promotion_price:'0.08',max_promotion_price:'12.40'},product_status:2,
+  total_available_stock:i,effective_promotions:[{promotion_name:'模拟活动',promotion_id:'901',note:'PRIVATE'}],
   edit_time:{create_time:111,update_time:222+i},buyer:'PRIVATE'
 }));
 const listings=Array.from({length:3},(_,i)=>({code:0,data:{total_product_count:products.length,page_size:2,
@@ -48,8 +49,18 @@ try {
       if(url.origin===chrome.runtime.getURL('').slice(0,-1))return localFetch(address,init);
       if(url.origin===pageOrigin){
         if(url.pathname==='/api/v3/seller/common/get')return Response.json(identity);
-        if(url.pathname==='/api/v1/product/local/products/list')return Response.json(listings[Number(url.searchParams.get('page_number')||1)-1]);
-        if(url.pathname.includes('insights/seller/ttp/product/list'))return Response.json({code:0,data:{items:[]}});
+        if(url.pathname==='/api/v1/product/local/products/list'){
+          if(fixture.automatic)fixture.productRequests++;
+          return Response.json(listings[Number(url.searchParams.get('page_number')||1)-1]);
+        }
+        if(url.pathname.includes('insights/seller/ttp/product/list')){
+          if(!fixture.automatic)return Response.json({code:0,data:{items:[]}});
+          const query=JSON.parse(init.body).request;
+          fixture.queries.push(query);
+          const items=query.filter.product_ids.map((product_id,index)=>({meta:{product_id},
+            stats:{pv:index,gmv:{amount:'10.5200',currency:'THB',private:'PRIVATE'},ignored:'PRIVATE'}}));
+          return Response.json({code:0,data:{items}});
+        }
       }
       if(url.origin===api){
         if(fixture.automatic){
@@ -57,10 +68,23 @@ try {
           if(route==='login')return Response.json({autoSyncVersion:1,username:'test',credential:'fixture'});
           if(route==='auto/start'){
             fixture.starts++;
+            fixture.start=JSON.parse(init.body);
             return Response.json({autoId:'ticket',expiresAt:Date.now()+3600000,
-              productEnabled:true,healthEnabled:false,healthAllowed:false});
+              performanceVersion:1,performanceEnabled:!fixture.onlyMetrics,
+              metricVersion:1,metricSequence:987,financeVersion:1,payoutRateChars:32,
+              metricDue:['identity','sps','growth','deposit','deposit_flows','deposit_refunds','statement','payouts'],
+              productEnabled:!fixture.onlyMetrics,healthEnabled:false,healthAllowed:false});
           }
           if(route==='products/preflight')return Response.json({run:true,shop_id:identity.data.seller.seller_id});
+          if(route==='products/performance-ids'){
+            const completed=fixture.catalog.at(-1);
+            if(completed?.action!=='complete')throw Error('analytics before catalog');
+            return Response.json({sequence:completed.body.sequence,product_ids:completed.body.product_ids});
+          }
+          if(route==='products/performance'){
+            fixture.performance=JSON.parse(init.body);
+            return Response.json({saved:true});
+          }
           if(route==='auto/finish'){
             fixture.released=JSON.parse(init.body);
             return Response.json({released:true,nextSyncAt:Date.now()+72000000});
@@ -75,7 +99,7 @@ try {
           fixture.uploads.push(patch);
           if(fixture.loseFailure && patch.group==='deposit' && patch.failed)throw Error('simulated lost failure receipt');
           return Response.json(url.pathname.endsWith('/start') ? {sequence:++fixture.sequence,financeVersion:1,payoutRateChars:32,
-            ...(fixture.automatic?{autoId:patch.autoId,healthEnabled:false}:{}),
+            ...(fixture.automatic?{autoId:patch.autoId,healthEnabled:false,metricVersion:1}:{}),
             ...(fixture.paired?{productVersion:1}:{})} : {saved:true});
         }
         if(url.pathname.startsWith('/api/v1/device/products/') && init.headers?.Authorization==='Bearer fixture'
@@ -193,7 +217,9 @@ try {
   assert.deepEqual(batches.flatMap(x=>x.items),products.map(p=>({
     product_id:p.product_id,title:p.product_name,category_id:p.categories[0].id,category_name:'模拟类目',
     image_url:null,sku_count:2,seller_sku:p.skus[0].seller_sku,product_status:2,
-    min_price:'0.10',max_price:'15.50',create_time:111,update_time:p.edit_time.update_time
+    min_price:'0.10',max_price:'15.50',create_time:111,update_time:p.edit_time.update_time,
+    offer:{stock:p.total_available_stock,min_promotion_price:'0.08',max_promotion_price:'12.40',currency:'THB',
+      promotions:[{promotion_name:'模拟活动',promotion_id:'901'}]}
   })));
   assert.deepEqual(state.catalog.at(-1).body.product_ids,products.map(p=>p.product_id));
   assert.doesNotMatch(JSON.stringify(state.catalog),/PRIVATE|sourceUrl|shopReceipt|buyer|operationsAccountSession|productReportToken/);
@@ -324,7 +350,7 @@ try {
   await worker.evaluate(async api=>{
     await chrome.storage.local.clear();
     await chrome.storage.session.clear();
-    Object.assign(fixture,{automatic:true,starts:0,uploads:[],catalog:[],messages:[],badges:false,
+    Object.assign(fixture,{automatic:true,starts:0,uploads:[],catalog:[],messages:[],badges:false,productRequests:0,queries:[],
       paired:true,loseReply:false,loseFailure:false,due:false});
     chrome.permissions.contains=async details=>details.origins?.[0]===api+'/*';
   },api);
@@ -333,20 +359,58 @@ try {
   await Promise.all(tabs.map(p=>p.goto(pageOrigin+'/home')));
   const account=await context.newPage();
   await account.goto(new URL('app.html?view=account',worker.url()).href);
-  const response=await account.evaluate(origin=>chrome.runtime.sendMessage({
+  const login=()=>account.evaluate(origin=>chrome.runtime.sendMessage({
     type:'OPERATIONS_LOGIN',origin,username:'test',password:'mock-only'
   }),api);
+  const response=await login();
   assert.equal(response.ok,true,JSON.stringify(response));
   state=await until(s=>s.released,40000);
   assert.deepEqual({unknown:state.unknown,errors},{unknown:[],errors:[]});
   assert.equal(state.starts,1);
   assert.equal(state.released?.autoId,'ticket');
   assert.equal(state.uploads[0]?.autoId,'ticket');
-  assert.deepEqual(state.uploads.slice(1).map(x=>x.group),['count','identity','sps','growth','deposit','funds']);
+  const metricGroups=['identity','sps','growth','deposit','funds'];
+  assert.deepEqual(state.uploads.map(x=>x.group),[...metricGroups,undefined,'count']);
+  assert.ok(state.uploads.slice(0,5).every(x=>x.sequence===987&&x.autoId==='ticket'&&x.value));
+  assert.equal(state.uploads[5].metricVersion,1);
   assert.deepEqual(order(state.catalog),fullRun);
+  assert.equal(state.start.performanceVersion,1);
+  assert.equal(state.queries.length,1);
+  assert.deepEqual(state.queries[0].filter.product_ids,products.map(p=>p.product_id));
+  assert.equal(state.performance.sequence,state.catalog.at(-1).body.sequence);
+  assert.equal(state.performance.autoId,'ticket');
+  assert.equal(state.performance.items.length,5);
+  assert.deepEqual(state.performance.items[0].stats,{pv:0,gmv:{amount:'10.5200',currency:'THB'}});
+  assert.doesNotMatch(JSON.stringify(state.performance),/PRIVATE|credential|product_name/);
+  const [from,to]=state.performance.dateRange;
+  assert.equal(Date.parse(to)-Date.parse(from),7*86400000);
+  assert.deepEqual(state.queries[0].time_descriptor,{start:from,end:new Date(Date.parse(to)+86400000).toISOString().slice(0,10)});
   assert.equal(state.messages.length,0);
   for(const tab of tabs)assert.equal(await tab.locator('#tk-personal-page-root iframe').count(),0);
-  console.log('MV3 登录后双标签同店仅自动同步一轮，商品和获准摘要已确认，未打开工作台。');
+  console.log('MV3 登录后双标签同店仅自动同步一轮，商品目录、默认日期的经营指标和获准摘要已确认，未打开工作台。');
+  await worker.evaluate(async ()=>{
+    await chrome.storage.local.clear();
+    await chrome.storage.session.clear();
+    Object.assign(fixture,{onlyMetrics:true,starts:0,uploads:[],catalog:[],released:null,productRequests:0,queries:[],performance:null});
+  });
+  apiRequests.length=0;
+  assert.equal((await login()).ok,true);
+  state=await until(s=>s.released,40000);
+  assert.deepEqual({unknown:state.unknown,errors},{unknown:[],errors:[]});
+  assert.equal(state.starts,1);
+  assert.equal(state.start.metricVersion,1);
+  assert.equal(state.start.resumeMetrics,true);
+  assert.equal(state.productRequests,0);
+  assert.deepEqual(state.queries,[]);
+  assert.equal(state.performance,null);
+  assert.deepEqual(state.catalog,[]);
+  assert.ok(!apiRequests.some(path=>path.includes('/product/')));
+  assert.deepEqual(state.uploads.map(x=>x.group),metricGroups);
+  assert.equal(state.uploads[2].value.order_limit,0);
+  assert.equal(state.uploads[3].value.deposit_balance,'205.0100');
+  assert.equal(state.uploads[4].value.funds.payouts[0].amount,'400.3400');
+  assert.doesNotMatch(JSON.stringify(state.uploads),/PRIVATE|9007199254740996888/);
+  console.log('MV3 仅有普通商家后台首页，商品与健康同步关闭，登录后自动读取经营、保证金、账单及回款，商品请求为零。');
 } finally {
   await context.close();
 }

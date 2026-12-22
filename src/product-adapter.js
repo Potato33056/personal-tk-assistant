@@ -1,6 +1,7 @@
 // Aurora v3.2.2 resolves the current store once the seller identity endpoint is available.
 export async function readMerchantIdentity(pageUrl, parseResponse, {includeShopName = false} = {}) {
-  const fail = message => Object.assign(new Error(message), {productReadMessage:message});
+  const fail = (message, flags) => Object.assign(new Error(message), {productReadMessage:message}, flags);
+  const verification = () => fail('请先在 TikTok Shop 商家后台完成人工验证，再点击重试。', {manualVerification:true});
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {
@@ -8,16 +9,23 @@ export async function readMerchantIdentity(pageUrl, parseResponse, {includeShopN
       credentials:'include', redirect:'error', signal:controller.signal
     });
     if(response.headers.get('bdturing-verify')||response.headers.get('x-vc-bdturing-parameters')) {
-      throw fail('请先在 TikTok Shop 商家后台完成人工验证，再点击重试。');
+      throw verification();
     }
-    if (!response.ok) throw fail(`无法读取当前店铺身份（HTTP ${response.status}）。请确认商家后台已登录，再点击重试。`);
+    if (!response.ok) {
+      const {status} = response;
+      const flags = status === 401 || status === 403 ? {merchantDenied:true, merchantStatus:status} :
+        status === 429 ? {rateLimited:true} : {};
+      throw fail(`无法读取当前店铺身份（HTTP ${status}）。请确认商家后台已登录，再点击重试。`, flags);
+    }
     const payload = parseResponse(await response.text());
-    if (String(payload?.code)==='10000') throw fail('请先在 TikTok Shop 商家后台完成人工验证，再点击重试。');
+    if (String(payload?.code)==='10000') throw verification();
     const seller = payload?.data?.seller;
     const sellerId = String(seller?.seller_id ?? '');
     const region = String(seller?.shop_region ?? '').trim().toUpperCase();
     if (String(payload?.code) !== '0' || !/^\d+$/.test(sellerId) || !region) {
-      throw fail('未能从商家后台确认当前店铺和地区，请切到对应店铺后点击重试。');
+      const limited = String(payload?.code) === '429' ||
+        /\b429\b|rate.?limit|too many requests|请求(过于|太)频繁|访问频繁/i.test(String(payload?.message || ''));
+      throw fail('未能从商家后台确认当前店铺和地区，请切到对应店铺后点击重试。', limited ? {rateLimited:true} : {});
     }
     const sellerType = Number(seller.seller_type);
     const local = region === 'ID' || sellerType === 2 || (!Number.isFinite(sellerType) && String(seller.region_code ?? '').trim().toUpperCase() === region);
@@ -64,6 +72,9 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
   } catch(error) {
     return {ok:false,error:error?.productReadMessage || '处理商品数据时出错，请重试。',
       ...(/人工验证|HTTP 401|HTTP 403|拒绝读取/.test(error?.productReadMessage||'')?{readBlocked:true}:{}),
+      ...(error?.manualVerification?{manualVerification:true}:{}),
+      ...(error?.merchantDenied?{merchantStatus:error.merchantStatus,merchantDenied:true}:{}),
+      ...(error?.rateLimited?{rateLimited:true}:{}),
       ...(error?.missingListContext?{missingListContext:true}:{}),...(error?.scopeChanged?{scopeChanged:true}:{})};
   }
 
@@ -151,7 +162,7 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
     if(metricsRead&&(context.sellerId!==metricsRead.sellerId||context.origin!==metricsRead.origin||context.region!==metricsRead.region))throw scopeFailure('店铺或地区已切换，本次曝光数据已丢弃。');
     if(options.scopeOnly){assertScope();return {context};}
     if(!listHeaders['x-tt-oec-region'])warnings.push('尚未观察到原页面的地区请求头；跨境店铺接口兼容性待实店验证，可刷新商品列表后重试');
-    // JSON numbers outside the exact IEEE754 integer range are converted from their original token to strings.
+    // Preserve unsafe integers and monetary decimals before JSON.parse rounds them.
     // The scanner respects strings/escapes; numeric-looking product names are never rewritten.
     function parseKeepingIntegers(text) {
       let output='',inString=false,escaped=false;
@@ -163,7 +174,12 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
         if(ch==='-'||/\d/.test(ch)){
           numeric.lastIndex=i;
           const token=numeric.exec(text)?.[0];
-          if(token){output+=/^-?\d+$/.test(token)&&!Number.isSafeInteger(Number(token))?JSON.stringify(token):token;i+=token.length-1;continue;}
+          if(token){
+            const money=/"(?:amount|(?:min|max)_(?:sale|promotion)_price|(?:video_|product_card_)?gmv)"\s*:\s*$/.test(text.slice(Math.max(0,i-48),i));
+            output+=money||(/^-?\d+$/.test(token)&&!Number.isSafeInteger(Number(token)))?JSON.stringify(token):token;
+            i+=token.length-1;
+            continue;
+          }
         }
         output+=ch;
       }
@@ -189,7 +205,7 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
     function metricRange(){
       const today=new Date(),start=new Date();start.setDate(start.getDate()-7);
       const range=Array.isArray(options.dateRange)?options.dateRange:[start.toISOString().split('T')[0],today.toISOString().split('T')[0]];
-      if(range.length!==2||range.some(value=>!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value)))||Date.parse(range[1])<Date.parse(range[0]))throw failure('曝光数据时间范围无效。');
+      if(range.length!==2||range.some(value=>typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)||range[1]<range[0])throw failure('曝光数据时间范围无效。');
       return range;
     }
 
@@ -201,7 +217,8 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
           filter:productIds.length?{product_ids:productIds}:{},list_control:{rules:[{direction:2,field:'gmv'}],pagination:{size:100,page}}}},{use_content_type_definition:1});
         const data=response?.data;
         if(!record(data))throw failure('曝光数据响应格式无效');
-        const items=data.items??[];
+        const strict=options.performanceVersion===1;
+        const items=strict?data.items:data.items??[];
         if(!Array.isArray(items)||items.some(item=>!record(item)||!record(item.meta)||!String(item.meta.product_id??'').trim()||!record(item.stats))){
           throw failure('曝光数据响应格式无效');
         }
@@ -211,7 +228,15 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
         if(control!=null&&!record(control)||pagination!=null&&!record(pagination)||!Number.isSafeInteger(totalPages)||totalPages<0){
           throw failure('曝光数据分页格式无效');
         }
-        return {stats:items.map(item=>[id(item.meta.product_id),item.stats]),totalPages:totalPages||1};
+        const stats=items.map(item=>[id(item.meta.product_id),item.stats]);
+        if(strict){
+          const ids=new Set(productIds);
+          if(items.length>100||page>=(totalPages||1)||(!totalPages&&items.length)||(!items.length&&totalPages>1)||
+              (pagination?.total_page==null&&items.length===100&&(!ids.size||ids.size>100))||
+              new Set(stats.map(([key])=>key)).size!==stats.length||
+              stats.some(([key])=>!/^\d{1,32}$/.test(key)||(ids.size&&!ids.has(key))))throw failure('商品经营分页或商品编号不完整。');
+        }
+        return {stats,totalPages:totalPages||1};
       };
       if(options.metricsPage!==undefined){const page=Number(options.metricsPage);if(!Number.isSafeInteger(page)||page<0)throw failure('曝光数据分页无效。');const data=await fetchPage(page);return {...data,page,complete:page+1>=data.totalPages,warnings:[]};}
       const {stats,totalPages}=await fetchPage(0);
@@ -231,18 +256,23 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
       const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),25000);
       try {
         const response=await fetch(u.href,{method:body?'POST':'GET',headers:{...headers,...(body?metricsHeaders:listHeaders)},credentials:'include',...(merchant?{redirect:'error'}:{}),...(body?{body:JSON.stringify(body)}:{}),signal:controller.signal});
-        const verification=()=>failure('请先在 TikTok Shop 商家后台完成人工验证，再点击重试。');
+        const verification=()=>Object.assign(failure('请先在 TikTok Shop 商家后台完成人工验证，再点击重试。'),{manualVerification:true});
         if(response.headers.get('bdturing-verify')||response.headers.get('x-vc-bdturing-parameters'))throw verification();
         const raw=await response.text();
         let payload;
         try{payload=parseKeepingIntegers(raw);}catch{/* HTTP failures may return HTML. */}
         const codes=[payload?.code,payload?.data?.code,payload?.base_resp?.code].map(numeric).filter(Number.isSafeInteger);
-        if(codes.includes(10000)&&codes.every(code=>code===0||code===10000))throw verification();
-        if(!response.ok)throw failure(response.status===401||response.status===403?`TikTok Shop 拒绝读取商品（HTTP ${response.status}）。请确认商家后台已登录且有权限查看商品，再点击重试。`:'获取商品数据失败（HTTP '+response.status+'）。');
+        if(codes.includes(10000))throw verification();
+        if(response.status===429||codes.includes(429)||/\b429\b|rate.?limit|too many requests|请求(过于|太)频繁|访问频繁/i.test(String(payload?.message||'')))
+          throw Object.assign(failure('商品读取受到平台限流（429）。'),{rateLimited:true});
+        const denied=[response.status,...codes].find(code=>code===401||code===403);
+        if(denied)throw Object.assign(failure('TikTok Shop 拒绝读取商品（HTTP '+denied+'）。请确认商家后台已登录且有权限查看商品，再点击重试。'),{merchantStatus:denied,merchantDenied:true});
+        if(!response.ok)throw failure('获取商品数据失败（HTTP '+response.status+'）。');
         if(!record(payload))throw failure('TikTok Shop 返回的商品数据格式异常。请确认商家后台没有跳到登录或验证页面，再点击重试。');
         const code=payload?.code;
-        if(String(code)!=='0'){
-          const safeCode=/^-?\d{1,12}$/.test(String(code))?String(code):'未知';
+        if(String(code)!=='0'||(options.performanceVersion===1&&codes.some(value=>value!==0))){
+          const failedCode=codes.find(value=>value!==0)??code;
+          const safeCode=/^-?\d{1,12}$/.test(String(failedCode))?String(failedCode):'未知';
           throw failure(safeCode==='10000'?'请先在 TikTok Shop 商家后台完成人工验证，再点击重试。':'获取商品数据失败（TikTok 错误码 '+safeCode+'）。');
         }
         assertScope();return payload;
@@ -272,19 +302,46 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
     const needsProducts=total>0&&(page-1)*batchSize<total;
     if(rawProducts==null?needsProducts:!Array.isArray(rawProducts))throw failure('TikTok Shop 返回的商品列表结构异常。');
     if(needsProducts&&!rawProducts.length&&(page===1||options.storeList))throw failure('TikTok Shop 返回的商品总量或分页结构异常。');
+    const decimal=value=>typeof value==='string'&&/^\d+(\.\d+)?$/.test(value.trim())?value.trim():null;
+    function priceLabel(range,kind,low,high){
+      const display=(edge,amount)=>{
+        const label=range[edge+'_'+kind+'_price_display'];
+        return typeof label==='string'&&label.trim()?label.trim():amount;
+      };
+      const a=display('min',low),b=display('max',high);
+      if(a==null&&b==null)return '';
+      return a===b?a:(a??'—')+' ~ '+(b??'—');
+    }
+    const ratio=(sale,promo)=>{
+      if(!(Number(sale)>0)||promo==null||!Number.isFinite(Number(sale))||Number(promo)>Number(sale))return;
+      const percent=((1-Number(promo)/Number(sale))*100).toFixed(2);
+      if(percent==='100.00'&&!/^0+(\.0+)?$/.test(promo))return;
+      return percent.replace('.00','');
+    };
     const products=(rawProducts||[]).map(product=>{
       if(!record(product)||!String(product.product_id??'').trim()||typeof product.product_name!=='string')throw failure('TikTok Shop 返回的商品数据格式无效。');
       const range=product.price_range||{};
       const category=product.categories?.find(item=>item.level===3)||product.categories?.find(item=>item.is_leaf)||product.categories?.at(-1);
-      const price=range.min_sale_price===range.max_sale_price?range.min_sale_price_display:[range.min_sale_price_display,range.max_sale_price_display].filter(Boolean).join(' ~ ');
-      const promotionPrice=range.min_promotion_price_display===range.max_promotion_price_display?range.min_promotion_price_display:[range.min_promotion_price_display,range.max_promotion_price_display].filter(Boolean).join(' ~ ');
-      const ratio=key=>((Number(range[key+'_sale_price'])-Number(range[key+'_promotion_price']||0))/Number(range[key+'_sale_price'])*100).toFixed(2).replace('.00','');
-      const minRatio=ratio('min'),maxRatio=ratio('max');
-      const discountRatio=range.min_sale_price===range.min_promotion_price&&range.max_sale_price===range.max_promotion_price?'':Number.isFinite(Number(minRatio))&&Number.isFinite(Number(maxRatio))?'折扣比例: '+(minRatio===maxRatio?minRatio+'%':minRatio+'% ~ '+maxRatio+'%'):'';
-      const promotions=Array.isArray(product.effective_promotions)?product.effective_promotions:[];
-      const displayPromotion=promotions.length?'关联促销: '+String(promotions[0].promotion_name||'')+' '+(promotions.length>1?'...+'+(promotions.length-1):''):'';
-      return {id:id(product.product_id),title:product.product_name,image:product.image?.thumb_url_list?.[0]||product.image?.url_list?.[0]||'',price:price||'',minPrice:range.min_sale_price||'0',maxPrice:range.max_sale_price||'0',promotionPrice:promotionPrice||'',discount_ratio:discountRatio,display_promotion:displayPromotion,stock:product.total_available_stock||0,categoryId:id(category?.id),categoryName:String(category?.name||''),create_time:product.edit_time?.create_time||0,update_time:product.edit_time?.update_time||0,product_status:product.product_status||0,gmvInfos:{stats:{}},
-        ...(options.captureCatalog?{sku_count:product.total_sku_count||0,seller_sku:product.skus?.[0]?.seller_sku||''}:{}),
+      const minPrice=decimal(range.min_sale_price),maxPrice=decimal(range.max_sale_price);
+      const minPromo=decimal(range.min_promotion_price),maxPromo=decimal(range.max_promotion_price);
+      const price=priceLabel(range,'sale',minPrice,maxPrice),promotionPrice=priceLabel(range,'promotion',minPromo,maxPromo);
+      const minRatio=ratio(minPrice,minPromo),maxRatio=ratio(maxPrice,maxPromo);
+      const discountRatio=minRatio&&maxRatio&&(minRatio!=='0'||maxRatio!=='0')?'折扣比例: '+(minRatio===maxRatio?minRatio+'%':minRatio+'% ~ '+maxRatio+'%'):'';
+      const rawStock=product.total_available_stock;
+      const quantity=typeof rawStock==='string'&&/^\d+$/.test(rawStock.trim())?Number(rawStock):rawStock;
+      const stock=Number.isSafeInteger(quantity)&&quantity>=0?quantity:null;
+      const promotions=Array.isArray(product.effective_promotions)?product.effective_promotions.filter(record).map(row=>({
+        ...(typeof row.promotion_id==='string'&&/^\d{1,32}$/.test(row.promotion_id)||Number.isSafeInteger(row.promotion_id)&&row.promotion_id>=0?{promotion_id:String(row.promotion_id)}:{}),
+        ...(typeof row.promotion_name==='string'&&row.promotion_name.trim()?{promotion_name:row.promotion_name.trim()}:{})
+      })).filter(row=>row.promotion_id||row.promotion_name):null;
+      const displayPromotion=promotions?.length?'关联促销: '+(promotions[0].promotion_name||promotions[0].promotion_id)+(promotions.length>1?' ...+'+(promotions.length-1):''):'';
+      const code=range.currency??range.currency_code??product.currency??product.currency_code;
+      const offer={...(stock!=null?{stock}:{}),...(minPromo!=null?{min_promotion_price:minPromo}:{}),
+        ...(maxPromo!=null?{max_promotion_price:maxPromo}:{}),
+        ...(typeof code==='string'&&/^[a-z]{3}$/i.test(code)?{currency:code.toUpperCase()}:{}),
+        ...(promotions&&(!product.effective_promotions.length||promotions.length)?{promotions}:{})};
+      return {id:id(product.product_id),title:product.product_name,image:product.image?.thumb_url_list?.[0]||product.image?.url_list?.[0]||'',price,minPrice,maxPrice,promotionPrice,discount_ratio:discountRatio,display_promotion:displayPromotion,stock,categoryId:id(category?.id),categoryName:String(category?.name||''),create_time:product.edit_time?.create_time||0,update_time:product.edit_time?.update_time||0,product_status:product.product_status||0,gmvInfos:{stats:{}},
+        ...(options.captureCatalog?{offer,sku_count:product.total_sku_count||0,seller_sku:product.skus?.[0]?.seller_sku||''}:{}),
         ...(options.opportunityCandidates?{leafLevel:category?.level,secondCategoryId:id(product.categories?.[1]?.id),secondCategoryName:String(product.categories?.[1]?.name||'')}:{})};
     });
     let metricsLoaded=false;

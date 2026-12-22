@@ -47,7 +47,8 @@ function values(page,row) {
     return [r.record_id,date(r.create_time),violationCategory(r),r.violation_type||r.type||blank,r.reason||blank,
       punishments(r).join(' / ')||blank,r.punishment||blank,appealFilterLabel(r),date(r.appeal_deadline)];
   }
-  const {synced,flowAt,payoutAt,notices:hints}=financeSyncInfo(row);
+  const {synced,flowAt,payoutAt,notices:hints,earlier}=financeSyncInfo(row);
+  hints.push(...earlier);
   if(!synced&&!payoutAt&&!hints.length)hints.push('未同步');
   if(page==='deposits') {
     if(row.account?.opened===false)hints.push('未开户');

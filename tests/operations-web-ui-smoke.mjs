@@ -641,6 +641,7 @@ try {
   await shown(el('[data-ops-record]:focus'));
   await el('[data-quick-filter=tab][value=all]').click();
   assert.match(await el('.web-pages').innerText(),/共 208 件/);
+  assert.equal(await el('[data-product=performance]').count(),0);
   await el('.catalog-sites a').first().click();
   await expectPath('/tk/products',{tab:'all',shop:'demo-SG'});
   assert.deepEqual(await risks(),['6','22','0']);
@@ -2784,7 +2785,32 @@ try {
     const penalty={key,product_id,record_id:'7512300100000000000'};
     const evidence={penalty,penalty_details:[{key,product_id,record_id,title}]};
     const p=productRisk({shop_key:key,region:first.region,product_id,item,removed:false,evidence},[],[]);
-    state.catalog={products:[p],sites:[{key,active:1,completedAt:now}]};
+    state.catalog={products:[{...p,min_price:'10.00',max_price:'10.00',offerObservedAt:now,
+      offer:{stock:0,currency:'THB',min_promotion_price:'8.00',max_promotion_price:'8.00',
+        promotions:[{promotion_name:'周年 <特惠>',promotion_id:'987654'}]},
+      performance:{observedAt:now-60000,dateRange:['2026-12-08','2026-12-15'],timeZone:'Asia/Bangkok',
+        stats:{pv:0,product_card_ctr:.125,gmv:{amount:'99.0100',currency:'THB'}}}}],
+      sites:[{key,active:1,completedAt:now,performance:{observedAt:now-60000,failedAt:now}}]};
+    await page.goto(origin+'/tk/products?tab=all&shop='+encodeURIComponent(key));
+    const performanceButton=el('[data-product=performance]');
+    await shown(performanceButton);
+    const beforeDetails=state.requests.length;
+    await performanceButton.click();
+    const detail=activeDialog();
+    await shown(detail.locator('#web-title-catalog-performance'));
+    for(const value of ['可售总库存','周年 <特惠>','20%','12.5%','99.0100 THB','已读 3 / 23 项','Asia/Bangkok','保留上次结果'])
+      assert.ok((await detail.innerText()).includes(value),value);
+    assert.equal(await detail.locator('dd').count(),29);
+    await capture('product-performance-wide');
+    await page.setViewportSize({width:320,height:640});
+    await detail.locator('dd').last().scrollIntoViewIfNeeded();
+    await overflow('product-performance-320',320);
+    await capture('product-performance-320');
+    await page.keyboard.press('Escape');
+    await shown(el('[data-product=performance]:focus'));
+    assert.equal(state.requests.length,beforeDetails);
+    await page.setViewportSize({width:1440,height:900});
+    checks.push('正常商品经营、库存、促销及分项缺失，保留上次结果，不另发请求，窄屏详情可关闭并返回原位置');
     await page.goto(origin+'/tk/products?penalized=1&shop='+encodeURIComponent(key));
     const link=el('.product-actions a').filter({hasText:'看违规记录'});
     await shown(link);
@@ -2867,9 +2893,9 @@ try {
   await shown(activeDialog().locator('[data-review-tab=negative]'));
   await activeDialog().locator('[data-review-tab=unreplied]').click();
   await shown(activeDialog().getByText('泰国店收到的颜色偏深'));
+  await shown(activeDialog().getByRole('link',{name:'图片未加载，查看原图'}));
   assert.equal(await activeDialog().locator('.review-photos button').count(),1);
   assert.equal(await activeDialog().locator('.review-photos button').getAttribute('data-review-zoom'),'买家图片 1 / 3');
-  await shown(activeDialog().getByRole('link',{name:'图片未加载，查看原图'}));
   assert.equal(await activeDialog().getByRole('link',{name:'评价图片 2'}).getAttribute('href'),manualImage);
   assert.equal(await activeDialog().getByRole('link',{name:'评价图片 2'}).getAttribute('rel'),'noopener noreferrer');
   assert.equal(await activeDialog().locator('a[href^=javascript]').count(),0);
@@ -3085,7 +3111,7 @@ try {
   await submitFilters();
   await shelfButton(first).click();
   await shown(activeDialog().getByText(/全部 2 个站点/));
-  assert.match(await activeDialog().innerText(),/不计入店铺、违规、健康和商品统计[^]*保证金照常同步/);
+  assert.match(await activeDialog().innerText(),/不计入店铺、违规、健康和商品统计[^]*暂停自动同步和待办提醒/);
   await shown(activeDialog().getByText(new RegExp(ignored.name)));
   assert.doesNotMatch(await activeDialog().innerText(),new RegExp(second.name));
   await capture('shelf-confirm-dark');

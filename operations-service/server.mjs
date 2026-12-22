@@ -79,6 +79,7 @@ const schema = `
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS summary_request jsonb;
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS sync_batch jsonb;
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS auto_sync jsonb;
+  ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS metric_sync jsonb;
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS web_remark text NOT NULL DEFAULT '';
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS web_remark_revision integer NOT NULL DEFAULT 0;
   ALTER TABLE operations_shops ADD COLUMN IF NOT EXISTS avatar_url text;
@@ -247,7 +248,8 @@ async function changeBinding(tx, input, unbind, now, proof) {
   if (unbind) {
     await tx.query('UPDATE operations_bindings SET revoked = true, revision = revision + 1, removal_proof = $2 WHERE binding_key = $1', [bindingKey,proof??null]);
     // Refuse late finishes without deleting snapshots, clocks or the site's own ignore flag.
-    await tx.query('UPDATE operations_shops SET sync_device = NULL, sync_batch = NULL, summary_request = NULL WHERE shop_key = ANY($1::text[])', [keys]);
+    await tx.query(`UPDATE operations_shops SET sync_device = NULL, sync_batch = NULL,
+      summary_request = NULL, metric_sync = metric_sync-'request' WHERE shop_key = ANY($1::text[])`, [keys]);
     await tx.query('UPDATE operations_product_runs SET cancelled=true WHERE shop_key=ANY($1::text[]) AND completed_at IS NULL',[keys]);
   } else {
     await tx.query(`UPDATE operations_bindings SET shelved = $2, shelved_at = $3, revision = revision + 1
@@ -832,7 +834,7 @@ export async function createOperationsService({db, webOrigin, username, password
         const flags=await saveWithSession(tx=>productFlags(tx,input));
         return json(200,flags);
       }
-      if(/^\/api\/v1\/device\/products\/(preflight|begin|upload|complete|status)$/.test(pathname)) {
+      if(/^\/api\/v1\/device\/products\/(preflight|begin|upload|complete|status|performance|performance-ids|performance-status)$/.test(pathname)) {
         const action=pathname.split('/').pop();
         return json(200,await db.transaction(tx=>productSync(tx,action,input,deviceDigest,now)));
       }
@@ -906,7 +908,8 @@ export async function createOperationsService({db, webOrigin, username, password
           // Re-enabling the switch must not revive a read started before it was turned off.
           if (!enabled) await tx.query('UPDATE operations_shops SET sync_device = NULL, sync_batch = NULL WHERE finished_at IS NULL AND sync_device IS NOT NULL');
           if (!enabled) await tx.query(`UPDATE operations_shops SET
-            auto_sync=CASE WHEN auto_sync->>'productEnabled'='true' THEN auto_sync-'healthEnabled'-'healthAllowed' END,
+            auto_sync=CASE WHEN auto_sync->>'productEnabled'='true' OR auto_sync->>'metricEnabled'='true' OR auto_sync->>'performanceEnabled'='true'
+              THEN auto_sync-'healthEnabled'-'healthAllowed' END,
             summary_request=summary_request-'healthEnabled'
             WHERE auto_sync IS NOT NULL OR summary_request ? 'healthEnabled'`);
         });
@@ -998,7 +1001,7 @@ export async function createOperationsService({db, webOrigin, username, password
             WHERE l.shop_key = ANY($1::text[]) GROUP BY l.shop_key HAVING bool_and(b.revoked) LIMIT 1`, [keys]);
           if (removed.rows.length) throw fail(409, '所选店铺已解除绑定，请刷新列表核对。');
           await tx.query(`UPDATE operations_shops SET ignored = $1,
-            auto_sync = CASE WHEN NOT $1 THEN auto_sync WHEN auto_sync->>'productEnabled'='true'
+            auto_sync = CASE WHEN NOT $1 THEN auto_sync WHEN auto_sync->>'productEnabled'='true' OR auto_sync->>'metricEnabled'='true' OR auto_sync->>'performanceEnabled'='true'
               THEN auto_sync-'healthEnabled'-'healthAllowed' END,
             summary_request = CASE WHEN $1 THEN summary_request-'healthEnabled' ELSE summary_request END,
             sync_batch = CASE WHEN $1 AND finished_at IS NULL THEN NULL ELSE sync_batch END,
@@ -1013,7 +1016,7 @@ export async function createOperationsService({db, webOrigin, username, password
       if(pathname==='/api/v1/device/auto/start'){
         const shop=sellerIdentity(input?.shop);
         if(!sellerGrant(shop.bindingKey))return json(200,{skipped:'unbound'});
-        return json(200,await saveWithSession((tx,time)=>reserveAuto(tx,operationsShopKey(shop),shop.bindingKey,device.id,deviceDigest,time)));
+        return json(200,await saveWithSession((tx,time)=>reserveAuto(tx,operationsShopKey(shop),shop.bindingKey,device.id,deviceDigest,time,input)));
       }
       if(pathname==='/api/v1/device/auto/finish'){
         return json(200,await saveWithSession((tx,time)=>releaseAuto(tx,input,deviceDigest,time)));

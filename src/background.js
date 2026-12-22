@@ -133,7 +133,7 @@ async function healthPageScope(sender,epoch){
   const tabId=sender.tab.id;
   // App messages originate in a child frame. Only a seller's own top-frame
   // document ID can be used to pin scripts in the merchant page.
-  const documentId=sender.frameId===0 ? sender.documentId : undefined;
+  const documentId=sender.frameId===0 ? sender.documentId : await sellerDocument(chrome,tabId,before.url);
   const sameDocument=async()=>documentId && await sellerDocument(chrome,tabId,before.url)===documentId;
   if(sender.frameId===0 && (sender.tab.url!==before.url || !await sameDocument()))throw scopeError('商家页面已切换，请等待新页面加载。');
   const assertCurrent=async()=>{
