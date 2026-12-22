@@ -3,7 +3,7 @@ import {csvCell} from './web-export.js';
 import {appealFilterLabel, officialName, regionName, shelfTargets} from './web-filters.js';
 import {penaltyLookup} from './web-product-model.js';
 import {when} from './web-table.js';
-import {financeSyncInfo, stateLabel, units} from './web-money.js';
+import {financeSyncInfo, localDepositNote, stateLabel, units} from './web-money.js';
 import {punishments, violationCategory} from './web-violation-groups.js';
 
 const titles={deposits:'保证金',funds:'在途资金',violations:'违规记录'};
@@ -49,6 +49,7 @@ function values(page,row) {
   }
   const {synced,flowAt,payoutAt,notices:hints,earlier}=financeSyncInfo(row);
   hints.push(...earlier);
+  if(row.local)hints.push(localDepositNote);
   if(!synced&&!payoutAt&&!hints.length)hints.push('未同步');
   if(page==='deposits') {
     if(row.account?.opened===false)hints.push('未开户');

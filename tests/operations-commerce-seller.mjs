@@ -5,8 +5,10 @@ export const sites = [
     subject:'9007199254740996801', currency:'THB', balance:'205.01', payout:'400.34', score:204, sps:4.6},
   {region:'US', name:'模拟美国店', sellerId:'9007199254740993202', globalId:'9107199254740993202',
     subject:'9007199254740996802', currency:'USD', balance:'310.29', payout:'900.71', score:172, sps:3.1}
-].map(site => ({...site, origin:'https://seller-' + site.region.toLowerCase() + '.tiktok.com',
+].map(site => ({...site, pageOrigin:'https://seller-' + site.region.toLowerCase() + '.tiktok.com',
+  origin:site.region==='US'?'https://seller.us.tiktokshopglobalselling.com':'https://api16-normal-sg.tiktokshopglobalselling.com',
   bindingKey:site.globalId + site.region, revision:1, failSps:false}));
+export const merchantHosts=Object.fromEntries(sites.flatMap(s=>[[s.pageOrigin,s.region],[s.origin,s.region]]));
 
 export function catalog(site) {
   return Array.from({length:5}, (_,i) => ({
@@ -26,7 +28,7 @@ export function merchantResponse(site, url, method, body) {
   if (param('oec_seller_id') && param('oec_seller_id') !== sellerId) throw new Error('Wrong merchant for ' + region);
   switch (url.pathname) {
     case '/api/v3/seller/common/get':
-      return {seller:{seller_id:sellerId, shop_region:region, seller_type:2, shop_code:region + '-SHOP',
+      return {seller:{seller_id:sellerId, shop_region:region, seller_type:1, shop_code:region + '-SHOP',
         shop_status:2, shop_name:site.name}, global_seller:{global_seller_id:globalId, base_region:region},
         ubo_region:'PRIVATE', base_region:'PRIVATE'};
     case '/api/v1/product/local/products/list': {
@@ -43,7 +45,7 @@ export function merchantResponse(site, url, method, body) {
     case '/passport/account/info/v2/':
       return {user_id_str:site.subject, email:'PRIVATE'};
     case '/api/v1/seller/governance_margin/account/get':
-      if (param('shop_id') !== site.subject) throw new Error('Wrong deposit account for ' + region);
+      if (param('shop_id') !== site.subject || param('sale_type') !== '1') throw new Error('Wrong deposit account for ' + region);
       return {opened:true, currency, available_balance:balance, margin_amount:'250',
         margin_payable_amount:region==='US'?'0':balance==='227.82'?'22.18':'44.99',
         margin_withdrawable_amount:'35', margin_freeze_amount:'8', margin_withdraw_freeze_amount:'1.35',
@@ -73,12 +75,13 @@ export function merchantResponse(site, url, method, body) {
 
 // Runs inside the copied extension, including after a worker restart. Forward
 // only the expected synthetic calls. Never forward a live cookie or header.
-export function installCommerceTransport({origin, hosts, legacy}) {
+export function installCommerceTransport({origin, hosts}) {
   const local = self.fetch.bind(self);
   self.fetch = (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input.url || input);
-    // Simulate a pre-scheduler service only for the legacy first-page regression.
-    if (legacy && url.origin === origin) {
+    // These first-page and silent loader regressions predate independent scheduling.
+    // operations-{profiles,summary}-mv3-smoke exercise the current scheduler.
+    if (url.origin === origin) {
       if (url.pathname === '/api/v1/device/summary/start') {
         const {autoSyncVersion,metricVersion,...body}=JSON.parse(init.body);
         return local(input,{...init,body:JSON.stringify(body)});

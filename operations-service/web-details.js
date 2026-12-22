@@ -4,6 +4,7 @@ import {violationAdvice} from './web-violation-advice.js';
 import {suggestionContent} from '../src/shop-health-suggestion.js';
 import {shopName, officialName, shopCode, regionName, appealLabel, isPending, isSevere, records, pageUrl, listSizes} from './web-filters.js';
 import {healthScore,reviewReplyState,uniqueRecords,violationRead} from './web-metrics.js';
+import {isLocalShop,localDepositNote} from './web-money.js';
 import {badge,when} from './web-table.js';
 import {deadlineStamp, deadlineText} from './web-charts.js';
 import {picture} from './web-products.js';
@@ -29,6 +30,10 @@ const retainedLabels = {shop_name:'店名', shop_code:'店码', shop_status:'经
 export function summaryTimes(shop) {
   const rows = [];
   for (const [group,label] of Object.entries(syncGroups)) {
+    if(group==='deposit'&&isLocalShop(shop)){
+      rows.push(field(label,localDepositNote));
+      continue;
+    }
     const entry = shop.summary?.[group];
     if (!entry) continue;
     const ok = when(entry.observedAt);

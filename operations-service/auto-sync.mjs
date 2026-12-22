@@ -50,14 +50,25 @@ async function windows(tx,key,site,flags,at,input,binding) {
     ...(Number.isFinite(nextSyncAt)?{nextSyncAt}:{})};
 }
 
-const financeParts=['deposit','deposit_flows','deposit_refunds','statement','payouts'];
+const depositParts=['deposit','deposit_flows','deposit_refunds'];
+
+// Called with the bound site row locked. Older clients omit the type.
+export async function rememberSellerType(tx,key,state,type) {
+  if(![1,2].includes(type)||state.sellerType===type)return;
+  state.sellerType=type;
+  if(type===2)for(const part of depositParts)delete state.clocks?.[part];
+  await tx.query('UPDATE operations_shops SET metric_sync=$2 WHERE shop_key=$1',[key,JSON.stringify(state)]);
+}
 
 // The product and health switches control their own modules. Finance is
 // opt-in per request, even with a client capable of independent reads.
 function metricWindow(input,state,healthAllowed,at,due) {
   if(input.metricVersion!==1)return {};
   const parts=['identity','sps','growth'];
-  if(input.financeVersion===1)parts.push(...financeParts);
+  if(input.financeVersion===1){
+    if(state.sellerType!==2)parts.push(...depositParts);
+    parts.push('statement','payouts');
+  }
   if(healthAllowed)parts.push('health','violations');
   const metricDue=[];
   for(const part of parts){
@@ -88,6 +99,7 @@ export async function reserveAuto(tx,key,bindingKey,deviceId,deviceDigest,now,in
   if(input.metricVersion!==1&&!healthAllowed&&!flags.product_auto_sync_enabled)return {skipped:flags.health_enabled?'ignored':'disabled'};
   if(site.auto_sync?.expiresAt>at)return {skipped:'busy',nextSyncAt:site.auto_sync.expiresAt};
   const state=site.metric_sync??{};
+  await rememberSellerType(tx,key,state,input.shop?.sellerType);
   if(state.limitedUntil>at)return {skipped:'limited',nextSyncAt:state.limitedUntil};
   if(state.blocked){
     if((input.metricVersion!==1&&input.performanceVersion!==1)||input.resumeMetrics!==true)return {skipped:'blocked'};

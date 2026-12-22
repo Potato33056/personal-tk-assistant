@@ -52,10 +52,6 @@ function merchant(url,input){
       global_seller:{global_seller_id:globalId,base_region:'TH'}};
     case '/api/v1/seller/experience-score/score-overview':return {overview:{score:0,version:{switchStage:2}}};
     case '/api/v1/seller/growth_center/novice/record/get':return {ShopNoviceModel:{ShopId:sellerId,CountryCode:'TH',NoviceStatus:2},OrderLimit:0};
-    case '/passport/account/info/v2/':return {user_id_str:'9007199254740996888'};
-    case '/api/v1/seller/governance_margin/account/get':return {opened:true,currency:'USD',available_balance:'$205.01',margin_payable_amount:'250',enough:false};
-    case '/api/v1/seller/governance_margin/flow/list':return {count:0,records:[]};
-    case '/api/v1/finance/acquiring/security_deposit_refund/order/list':return {total:0,records:[]};
     case '/api/v1/pay/statement/order/list':return {sum_settlement_amount:{amount:url.searchParams.get('tradeType')==='1'?'100':'-5',currency:'THB'}};
     case '/api/v1/pay/statement/list/detail':return {sum_payable_amount:{amount:'70',currency:'THB'}};
     case '/api/v1/pay/statement/stat/info':return count(url.pathname)===1?{}:{to_settle_amount_stat:{amount:'20',currency:'THB'}};
@@ -108,6 +104,8 @@ async function profile(id){
       events.push({id,name,status,skip:data.skipped});
       assert.equal(status,200,name+' HTTP '+status);
       if(name==='auto/start'){
+        assert.equal(input.shop.sellerType,2);
+        assert.ok(!data.metricDue?.some(part=>part.startsWith('deposit')));
         if(data.skipped==='busy')raced.resolve();
         if(data.autoId)p.deadline=data.expiresAt;
         if(data.autoId&&!winner){
@@ -189,7 +187,8 @@ try{
   assert.equal(count('products/performance'),1);
   assert.ok(events.filter(e=>e.name.startsWith('/api/')).every(e=>e.id===winner.id));
   const {rows:[site]}=await db.query('SELECT summary,metric_sync,auto_sync FROM operations_shops');
-  assert.equal(site.summary.deposit.value.deposit_balance,'205.0100');
+  assert.equal(site.summary.deposit,undefined);
+  assert.ok(!Object.keys(site.metric_sync.clocks).some(part=>part.startsWith('deposit')));
   assert.equal(site.summary.funds.value.funds.payouts[0].amount,'400.3400');
   assert.equal(site.summary.funds.value.funds.statement_issue,'unsettled_missing');
   assert.equal(site.summary.funds.value.funds.statement,undefined);
@@ -207,6 +206,11 @@ try{
   });
   const web=await openCommerceWebsite({context:other.ctx,origin:api,account});
   const money=web.el('.money-stores > table > tbody > tr:not(.money-inline)');
+  await web.open('/deposits');
+  assert.match(await money.innerText(),/本土店无需缴纳保证金/);
+  assert.doesNotMatch(await money.innerText(),/读取失败|未同步|待核对|查看详情|标记已提取/);
+  await web.open('/shops');
+  assert.match(await web.el('tbody tr').filter({hasText:'模拟店'}).innerText(),/本土店无需缴纳保证金/);
   await web.open('/funds');
   assert.match(await money.innerText(),/未结算金额未返回/);
   assert.match(await money.innerText(),/400\.34 人民币/);
@@ -240,6 +244,7 @@ try{
   assert.equal(count('products/performance-status'),1);
   assert.equal(count('products/upload'),1);
   assert.equal(count('login'),2);
+  assert.ok(!events.some(({name})=>/passport|governance_margin|deposit_refund/.test(name)));
   assert.deepEqual(errors,[]);
   console.log('PASS two profiles, one catalog, TH statement diagnostic and recovery, retained payout, dropped performance reply, worker restart, online receipt, alarm, no replay');
 }catch(error){

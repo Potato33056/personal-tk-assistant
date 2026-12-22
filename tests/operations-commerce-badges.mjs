@@ -77,10 +77,10 @@ export async function checkCommerceBadges({account,actions,checkpoint,context,co
   const reads = ()=>actions(0,'products/risks').length;
   const visit = async site=>{
     const page = await context.newPage();
-    await page.goto(site.origin+'/product/manage');
-    await page.evaluate(id=>fetch('/api/v1/product/local/products/list?oec_seller_id='+id+'&aid=6556',
-      {headers:{'x-tt-oec-region':location.hostname.slice(7,9).toUpperCase(),'agw-js-conv':'str'}}).then(r=>r.json()),
-      site.sellerId);
+    await page.goto(site.pageOrigin+'/product/manage');
+    await page.evaluate(({origin,sellerId,region})=>fetch(origin+'/api/v1/product/local/products/list?oec_seller_id='+sellerId+'&aid=6556',
+      {headers:{'x-tt-oec-region':region,'agw-js-conv':'str'}}).then(r=>r.json()),
+      {origin:site.origin,sellerId:site.sellerId,region:site.region});
     return page;
   };
   const open = async (site,level,reason,scanned,expectedReads)=>{

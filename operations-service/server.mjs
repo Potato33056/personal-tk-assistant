@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {Pool} from 'pg';
 import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, accountReviewHealth, accountViolationHealth, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot, sharedHealthSnapshot, violationHealth} from '../src/operations-model.js';
 import {acceptHealthBatch} from './health-batches.mjs';
-import {reserveAuto,releaseAuto,liveAuto,readReceipt} from './auto-sync.mjs';
+import {reserveAuto,releaseAuto,liveAuto,readReceipt,rememberSellerType} from './auto-sync.mjs';
 import {operationsEscape} from '../src/operations-ui.js';
 import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
@@ -106,6 +106,7 @@ const schema = `
 function shopRecord(row, shelved = false, web = false, at, fixtureMode=false) {
   const snapshot = sharedHealthSnapshot(row.snapshot);
   return {key: row.shop_key, sellerId: row.seller_id, region: row.region, origin: row.origin,
+    ...(web&&[1,2].includes(row.seller_type)?{sellerType:row.seller_type}:{}),
     name: row.name, boundAt: Number(row.bound_at), ignored: row.ignored, shelved, snapshot,
     ...violationHealth(snapshot?.violations),
     ...accountReviewHealth([{key:row.shop_key,snapshot}],at),
@@ -134,7 +135,10 @@ async function overview(db, fixtureMode, web, at,markers=false,penalty) {
       SELECT shop_key, seller_id, region, origin, name, bound_at, ignored, snapshot,
         ${web?'web_remark, web_remark_revision, avatar_url,':''}
         ${markers?'deposit_mark_at, deposit_mark_revision,':''}
-        CASE WHEN $1::boolean THEN summary ELSE summary - 'funds' - 'deposit' END AS summary FROM operations_shops
+        metric_sync->'sellerType' AS seller_type,
+        CASE WHEN NOT $1::boolean THEN summary - 'funds' - 'deposit'
+          WHEN metric_sync->>'sellerType'='2' THEN summary - 'deposit'
+          ELSE summary END AS summary FROM operations_shops
     ) s) AS shops,
     (SELECT json_agg(g ORDER BY g.bound_at DESC, g.binding_key) FROM (
       SELECT b.*, ARRAY(SELECT shop_key FROM operations_binding_sites WHERE binding_key = b.binding_key ORDER BY shop_key) AS sites
@@ -992,6 +996,7 @@ export async function createOperationsService({db, webOrigin, username, password
             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (shop_key)
             DO UPDATE SET name = EXCLUDED.name RETURNING *`, [operationsShopKey(shop), shop.sellerId, shop.region, shop.origin, shop.name, now()]);
           await linkSite(tx, shop.bindingKey, rows[0].shop_key);
+          await rememberSellerType(tx,rows[0].shop_key,rows[0].metric_sync??{},input.shop.sellerType);
           return shopRecord(rows[0], grant.shelved,false,now(),fixtureMode);
         });
         if(restored)changedShops(restored);

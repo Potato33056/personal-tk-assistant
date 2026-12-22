@@ -23,7 +23,7 @@ import {fileURLToPath} from 'node:url';
 import {PGlite} from '@electric-sql/pglite';
 import {createOperationsService} from './server.mjs';
 import {chromium, testChromeExecutable} from '../tests/browser-runtime.mjs';
-import {sites, catalog, merchantResponse, installCommerceTransport} from '../tests/operations-commerce-seller.mjs';
+import {sites, catalog, merchantResponse, installCommerceTransport, merchantHosts} from '../tests/operations-commerce-seller.mjs';
 import {checkCommerceWebsite} from '../tests/operations-commerce-website.mjs';
 import {badgeSellerHTML, checkCommerceBadges} from '../tests/operations-commerce-badges.mjs';
 import {checkCommerceLimits} from '../tests/operations-commerce-limits.mjs';
@@ -139,8 +139,7 @@ async function setup() {
   const manifest = JSON.parse(await fs.readFile(file,'utf8'));
   manifest.name = '星轨 · 本机商品和资金模拟';
   manifest.host_permissions.push('http://127.0.0.1/*');
-  const hosts = Object.fromEntries(sites.map(s => [s.origin,s.region]));
-  const options = JSON.stringify({origin,hosts,legacy:partial});
+  const options = JSON.stringify({origin,hosts:merchantHosts});
   await fs.writeFile(path.join(dir,'fixture-transport.js'),'('+installCommerceTransport.toString()+')('+options+');\n');
   await fs.writeFile(path.join(dir,'fixture-worker.js'),"import './fixture-transport.js';\nimport './background.js';\n");
   manifest.background.service_worker = 'fixture-worker.js';
@@ -155,13 +154,14 @@ async function setup() {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin === origin || url.protocol === 'chrome-extension:') return route.continue();
-    const site = sites.find(s => url.origin === s.origin);
+    const site = sites.find(s => url.origin === s.origin || url.origin === s.pageOrigin);
     if (!site) {report.errors.push('Unexpected origin'); return route.abort();}
     if (url.pathname === '/favicon.ico') return route.fulfill({status:204});
     if (url.pathname === '/product/manage') return route.fulfill({contentType:'text/html',
       body:badges ? badgeSellerHTML(site) : '<main>本机模拟商品管理</main>'});
     const json = await merchant(site,url,request.method(),request.postData());
-    return route.fulfill({status:json.code || 200,json});
+    return route.fulfill({status:json.code || 200,json,
+      headers:{'access-control-allow-origin':site.pageOrigin,'access-control-allow-credentials':'true'}});
   });
   context.on('weberror', e => report.errors.push(e.error().message));
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
@@ -190,11 +190,11 @@ async function saved(site) {
 const actions = (start, name) => report.calls.slice(start).filter(call => call.path === 'device/' + name);
 async function openSeller(site) {
   const page = await context.newPage();
-  await page.goto(site.origin + '/product/manage');
-  await page.evaluate(async id => {
-    await fetch('/api/v1/product/local/products/list?oec_seller_id=' + id + '&aid=6556&fp=PRIVATE',
-      {headers:{'x-tt-oec-region':location.hostname.slice(7,9).toUpperCase(),'agw-js-conv':'str'}});
-  }, site.sellerId);
+  await page.goto(site.pageOrigin + '/product/manage');
+  await page.evaluate(async ({origin,sellerId,region}) => {
+    await fetch(origin+'/api/v1/product/local/products/list?oec_seller_id=' + sellerId + '&aid=6556&fp=PRIVATE',
+      {headers:{'x-tt-oec-region':region,'agw-js-conv':'str'}});
+  }, {origin:site.origin,sellerId:site.sellerId,region:site.region});
   await page.locator('#tk-personal-page-root [data-open-main]').click();
   await page.frameLocator('iframe[src*="app.html"]').locator('main').waitFor();
   return page;

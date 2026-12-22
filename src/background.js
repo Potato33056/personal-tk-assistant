@@ -164,12 +164,14 @@ async function healthRead(bound,options,accountScope){
 async function bindOperationsSeller(page){
   const identity=await readMerchantIdentity(page.url,parseSellerJson,{includeShopName:true});
   if(!identity.bindingKey)throw new Error('无法获取当前店铺授权身份，请在商家后台正常加载后重试。');
-  const shop={sellerId:identity.sellerId,region:identity.region,origin:merchantApiOrigin(identity),name:identity.name,bindingKey:identity.bindingKey};
+  const shop={sellerId:identity.sellerId,region:identity.region,origin:merchantApiOrigin(identity),name:identity.name,
+    bindingKey:identity.bindingKey,sellerType:identity.sellerType};
   const assertCurrent=async()=>{
     await page.assertCurrent();
     const actual=await readMerchantIdentity(page.url,parseSellerJson,{includeShopName:true});
     await page.assertCurrent();
-    if(actual.sellerId!==shop.sellerId||actual.region!==shop.region||merchantApiOrigin(actual)!==shop.origin||actual.bindingKey!==shop.bindingKey)throw scopeError('店铺或地区已切换。');
+    if(actual.sellerId!==shop.sellerId||actual.region!==shop.region||merchantApiOrigin(actual)!==shop.origin||actual.bindingKey!==shop.bindingKey||
+        (shop.sellerType && actual.sellerType && actual.sellerType!==shop.sellerType))throw scopeError('店铺或地区已切换。');
   };
   await page.assertCurrent();
   const explicit=new URL(page.url).searchParams.get('oec_seller_id');

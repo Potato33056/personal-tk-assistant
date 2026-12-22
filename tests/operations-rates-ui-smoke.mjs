@@ -38,7 +38,7 @@ try{
         return route.fulfill({json:{rates,fetchedAt,stale:[]}});
       }
       if(p==='/favicon.ico')return route.fulfill({status:204});
-      const file={'/tk/funds':'index.html','/app.js':'web.js','/app.css':'web.css'}[p];
+      const file=['/tk','/tk/shops','/tk/deposits','/tk/funds'].includes(p)?'index.html':{'/app.js':'web.js','/app.css':'web.css'}[p];
       if(file||/^\/web-[\w-]+\.(css|js)$/.test(p))return route.fulfill({path:path.join(root,'operations-service',file||p)});
       if(/^\/(src\/|operations-|ui-)[\w-]+\.(css|js)$/.test(p))
         return route.fulfill({path:path.join(root,'src',path.basename(p))});
@@ -51,9 +51,9 @@ try{
   page.on('pageerror',error=>errors.push(error.message));
   await page.clock.install({time:new Date(now)});
   const el=s=>page.locator(s),rows=el('.money-stores tbody tr'),cards=el('.money-stats strong');
-  const open=async data=>{
+  const open=async (data,route='/tk/funds')=>{
     overview=data&&{healthEnabled:true,...data};
-    await page.goto(origin+'/tk/funds');
+    await page.goto(origin+route);
     assert.deepEqual(errors,[]);
     await el('#workspace:not([aria-busy]) .web-title').waitFor({state:'attached'});
   };
@@ -163,6 +163,56 @@ try{
   assert.equal(requests.length,signedOut);
   assert.deepEqual(errors,[]);
   console.log('PASS rates: guest, empty, legacy, partial, filters, theme, recovery, cache issues, retry, skew, stale, expired and sign-out');
+
+  // Keep the region constant. Old local failures and top-up records must not
+  // affect the cross-border balance, and local funds are still available.
+  const due=amount=>({observedAt:now-minute,value:{deposit_balance:amount,deposit_currency:'CNY',withdrawals:[],
+    deposit_account:{opened:true,enough:false,margin_payable_amount:'5'}}});
+  const shop=(name,sellerId,sellerType,deposit)=>{
+    const s={...mx,name,sellerId,sellerType,summary:{...mx.summary,identity:{observedAt:now,value:{shop_status:2}},deposit}};
+    return {...s,key:operationsShopKey(s)};
+  };
+  const local=[shop('本土甲','1011',2,{failedAt:now}),shop('本土乙','1012',2,due('999'))];
+  const mixed={shops:[...local,shop('跨境丙','1013',1,due('123'))]};
+  const checkLocal=async list=>{
+    assert.equal(await list.count(),3);
+    for(const {name} of local){
+      const row=list.filter({hasText:name}),text=await row.innerText();
+      assert.match(text,/本土店无需缴纳保证金/);
+      assert.doesNotMatch(text,/读取失败|待补缴|未开户|999\.00/);
+      assert.equal(await row.locator('[data-money-detail],[data-money-mark]').count(),0);
+    }
+    assert.match(await list.filter({hasText:'跨境丙'}).innerText(),/123\.00 人民币/);
+  };
+  await open(mixed,'/tk/deposits');
+  await checkLocal(rows);
+  assert.deepEqual((await cards.allInnerTexts()).slice(0,2),['¥123.00','1']);
+  assert.match(await el('.money-stats').innerText(),/已同步 1 家/);
+  assert.equal(await el('.money-summary tbody tr').count(),1);
+  assert.match(await el('.money-summary tbody tr').innerText(),/人民币\s+1\s+123\.00/);
+  await open(mixed,'/tk/shops');
+  await checkLocal(el('.web-records tbody tr'));
+  await open(mixed,'/tk');
+  assert.match(await el('.overview-tasks .money-due').innerText(),/1 家店保证金要补缴/);
+  assert.match(await el('.money-home tbody tr').innerText(),/人民币\s+123\.00/);
+  assert.doesNotMatch(await el('#workspace').innerText(),/保证金读取失败|最近读取失败或不完整|保证金 1 家/);
+  await el('.overview-tasks .money-due').click();
+  await rows.filter({hasText:'跨境丙'}).waitFor();
+  assert.equal(await rows.count(),1);
+  await open({shops:local},'/tk');
+  assert.equal(await el('.overview-tasks .money-due').count(),0);
+  assert.match(await el('.money-home').innerText(),/本土店无需缴纳保证金/);
+  await open({shops:[...local,shop('跨境丁','1014',1,{failedAt:now})]},'/tk');
+  assert.match(await el('.money-home').innerText(),/1 家保证金读取失败/);
+  assert.match(await el('.overview-sync').innerText(),/1 家最近读取失败或不完整/);
+  await open({shops:local},'/tk/deposits');
+  assert.equal(await rows.filter({hasText:'本土店无需缴纳保证金'}).count(),2);
+  assert.equal(await el('.money-summary tbody tr').count(),0);
+  await open({shops:local});
+  assert.equal(await rows.count(),2);
+  assert.match(await rows.first().innerText(),/6,400\.25 墨西哥比索/);
+  assert.deepEqual(errors,[]);
+  console.log('PASS deposits: same-region local and cross-border shops, historical failures, totals, due alerts and unaffected funds');
 }finally{
   first.resolve();
   await browser.close();

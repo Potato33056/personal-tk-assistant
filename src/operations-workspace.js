@@ -1,9 +1,11 @@
 import {sendBackgroundMessage} from './background-message-retry.js';
-import {UNCONFIRMED_BIND, UNCONFIRMED_HEALTH_SYNC, matchesOperationsBuild, normalizeOperationsOrigin, operationsShopKey, packagedOrigin, reloadOperations} from './operations-model.js';
+import {UNCONFIRMED_BIND, UNCONFIRMED_HEALTH_SYNC, isLocalShop, localDepositNote, matchesOperationsBuild, normalizeOperationsOrigin, operationsShopKey, packagedOrigin, reloadOperations} from './operations-model.js';
 import {operationsEscape as e, operationsSelection, renderOperationsOverview} from './operations-ui.js';
 
 const syncStatus = {disabled: '请先开启店铺健康统计。', ignored: '当前店铺已忽略。', unbound: '当前店铺尚未授权，请重试。', interval: '当前店铺尚未到自动同步时间。'};
-function syncMessage(result) {
+const syncItems = shop => isLocalShop(shop) ? '资金和经营指标' : '资金、保证金和经营指标';
+const depositHint = shop => isLocalShop(shop) ? localDepositNote+'。' : '';
+function syncMessage(result,shop) {
   if (!result) return UNCONFIRMED_HEALTH_SYNC;
   if (result.error) return result.error;
   if (result.skipped) return Object.hasOwn(syncStatus,result.skipped) ? syncStatus[result.skipped] : UNCONFIRMED_HEALTH_SYNC;
@@ -17,7 +19,7 @@ function syncMessage(result) {
     return records + result.problems.join('、') + '本次未完整读取，' + hint;
   }
   const records=counted?'违规记录 '+count+' 条':'违规记录数量待核对';
-  return '店铺健康数据已同步，'+records+'。资金、保证金和经营指标另行检查，请保持商家后台已登录。';
+  return '店铺健康数据已同步，'+records+'。'+depositHint(shop)+syncItems(shop)+'另行检查，请保持商家后台已登录。';
 }
 
 export async function openOperationsWebsite(page) {
@@ -171,7 +173,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
       ${confirmation ? `<dialog data-ops-dialog aria-labelledby="operations-bind-title">
         <h2 id="operations-bind-title">${confirmation.rebind?'确认重新绑定店铺':'确认绑定店铺'}</h2>
         ${confirmation.rebind?`<p>恢复原授权下 ${e(confirmation.rebind.count)} 个站点及其历史记录，保留原忽略设置。</p>`:''}
-        <p>绑定至 <strong>${e(account.username)}</strong>。先同步店铺健康数据（含违规和差评），再自动检查资金、保证金和经营指标。</p>
+        <p>绑定至 <strong>${e(account.username)}</strong>。${depositHint(confirmation)}先同步店铺健康数据（含违规和差评），再自动检查${syncItems(confirmation)}。</p>
         <dl><dt>当前店铺</dt><dd>${e(confirmation.name || confirmation.sellerId)}</dd>
           <dt>店铺 ID</dt><dd>${e(confirmation.sellerId)}</dd><dt>站点</dt><dd>${e(confirmation.region)}</dd></dl>
         <div class="operations-controls">
@@ -296,9 +298,9 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
     shareOverview();
   }
   const shopScope = shop => ({key: operationsShopKey(shop), bindingKey: shop.bindingKey});
-  async function refreshAfterSync(result, bound = false) {
+  async function refreshAfterSync(result, shop, bound = false) {
     const previous = account;
-    const detail = syncMessage(result);
+    const detail = syncMessage(result,shop);
     const receipt = (bound ? '已绑定。' : '') + detail;
     isError = detail === UNCONFIRMED_HEALTH_SYNC || !!result?.error || result?.saved === false;
     message = receipt;
@@ -373,7 +375,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         if (!active()) return;
         if (!alreadyBound) {confirmation = {...shop,rebind}; break;}
         const result = await accountRequest('SYNC', shopScope(shop));
-        await refreshAfterSync(result);
+        await refreshAfterSync(result,shop);
         break;
       }
       case 'cancel': confirmation = null; showLogin = confirmLogout = false; break;
@@ -385,7 +387,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         if(pendingShop.rebind)scope.rebindTicket=pendingShop.rebind.ticket;
         const result = await accountRequest('BIND', scope);
         if (result?.shop?.key !== scope.key) throw new Error(UNCONFIRMED_BIND);
-        await refreshAfterSync(result.sync, true);
+        await refreshAfterSync(result.sync, pendingShop, true);
         break;
       }
       case 'enable': {

@@ -49,7 +49,7 @@ function init({shops,address}){
         state.grants=state.grants.filter(g=>g.bindingKey!==message.bindingKey);
         return ok({unbound:true});
       case 'OPERATIONS_HEALTH':state.enabled=true;state.binding=true;return ok({healthEnabled:true});
-      case 'OPERATIONS_CURRENT_SHOP':return ok({shop:shops[0],alreadyBound:!state.binding,rebind:state.rebind});
+      case 'OPERATIONS_CURRENT_SHOP':return ok({shop:{...shops[0],sellerType:state.sellerType},alreadyBound:!state.binding,rebind:state.rebind});
       case 'OPERATIONS_BIND':
         state.boundWith=message.rebindTicket;
         state.binding=false;
@@ -287,13 +287,15 @@ try{
   await capture('health-enable');
   assert.equal(await page.evaluate(()=>sample.actions.includes('OPERATIONS_HEALTH')),false);
   await el('[data-ops-action=enable]').click();
+  await page.evaluate(()=>sample.sellerType=2);
   await el('[data-ops-action=sync]').click();
   await el('dialog[data-ops-dialog]').waitFor();
+  assert.match(await el('dialog[data-ops-dialog]').innerText(),/本土店无需缴纳保证金/);
   await capture('binding');
   await page.keyboard.press('Escape');
   await el('dialog[data-ops-dialog]').waitFor({state:'detached'});
   assert.equal(await page.evaluate(()=>sample.actions.includes('OPERATIONS_BIND')),false);
-  await page.evaluate(()=>sample.rebind={ticket:'fixture-reconnect',count:2});
+  await page.evaluate(()=>{sample.sellerType=1;sample.rebind={ticket:'fixture-reconnect',count:2};});
   await el('[data-ops-action=sync]').click();
   await el('dialog[data-ops-dialog]').filter({hasText:'恢复原授权下 2 个站点及其历史记录，保留原忽略设置'}).waitFor();
   await el('[data-ops-action=bind]').click();
@@ -319,9 +321,10 @@ try{
   assert.equal(await page.evaluate(()=>sample.actions.filter(t=>t==='OPERATIONS_SYNC').length),1);
   assert.equal(await page.evaluate(()=>sample.actions.filter(t=>t==='OPERATIONS_BIND').length),1);
   assert.equal(await page.evaluate(()=>sample.boundWith),'fixture-reconnect');
-  await page.evaluate(()=>sample.dropReply=false);
+  await page.evaluate(()=>{sample.dropReply=false;sample.sellerType=2;});
   await el('[data-ops-action=sync]').click();
   await receipt.filter({hasText:'店铺健康数据已同步，违规记录 0 条'}).waitFor();
+  assert.match(await receipt.innerText(),/本土店无需缴纳保证金。资金和经营指标另行检查/);
   assert.equal(await page.evaluate(()=>sample.actions.filter(t=>t==='OPERATIONS_SYNC').length),2);
   // Navigate via the same extension route with a fresh mock session for read-only checks.
   const before=await page.evaluate(()=>sample.errors);

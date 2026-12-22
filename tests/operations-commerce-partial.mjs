@@ -20,7 +20,7 @@ async function priorRead(site,account,post) {
   };
   await save('count',{count:4});
   await save('deposit',{deposit_balance:'900.0000',deposit_currency:'USD',
-    deposit_account:{opened:true,sale_type:2,currency:'USD',enough:true},
+    deposit_account:{opened:true,sale_type:1,currency:'USD',enough:true},
     deposit_flows:[{flow_id:'flow-prior',flow_type:4,status:'成功',currency:'USD',quote_amount:'-35.0000',create_time:observedAt-1000}],
     deposit_refunds:[{refund_id:'refund-prior',currency:'USD',amount:'17.0000',create_time:observedAt-2000}]});
   await save('funds',{funds:{payouts_since:observedAt-70*day,payouts:[

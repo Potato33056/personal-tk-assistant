@@ -126,6 +126,7 @@ export async function finishShopSummary(tx, input, deviceDigest, now, fixtureMod
       WHERE l.shop_key = s.shop_key AND l.binding_key = s.summary_request->>'bindingKey' AND NOT b.revoked
     ) FOR UPDATE`, [key]);
   const request = shop?.summary_request;
+  if(group==='deposit'&&shop?.metric_sync?.sellerType===2)return {saved:false};
   if (!request || request.sequence !== sequence || request.deviceDigest !== deviceDigest) return {saved:false};
   if(request.autoId&&!liveAuto(shop.auto_sync,request.autoId,deviceDigest,now(),'productEnabled',request.bindingKey))return {saved:false};
   if(request.autoSyncVersion===1 && !request.healthEnabled && (group==='health'||group==='violations'))return {saved:false};
@@ -213,6 +214,7 @@ async function finishMetric(tx,input,deviceDigest,now,fixtureMode){
       WHERE l.shop_key=s.shop_key AND l.binding_key=s.auto_sync->>'bindingKey' AND NOT b.revoked AND NOT b.shelved
     ) FOR UPDATE`,[key]);
   const lease=site?.auto_sync,state=site?.metric_sync,request=state?.request,at=now();
+  if(group==='deposit'&&state?.sellerType===2)return {saved:false};
   if(!request||sequence!==request.sequence||request.deviceDigest!==deviceDigest||
     !liveAuto(lease,autoId,deviceDigest,at,'metricEnabled',request.bindingKey)||
     ((group==='health'||group==='violations')&&(!lease.healthAllowed||site.ignored))||

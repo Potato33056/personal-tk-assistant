@@ -385,6 +385,23 @@ test('login reads metrics without a product page, reconciles a lost receipt and 
   assert.equal(f.alarm.get(dueAlarm).scheduledTime,base+15*3600000);
 });
 
+test('a legacy grant cannot cause a local seller to read or report a deposit failure',async()=>{
+  const f=simulation(),connection={origin,username,credential:'device'},reads=[],uploads=[];
+  const controller=createAutoSync({...f.deps,storedSession:async()=>connection,checkReceipt:async()=>{},
+    request:async(_,route,input)=>{
+      if(route==='auto/start')return {autoId:'ticket',expiresAt:base+3600000,healthEnabled:false,productEnabled:false,
+        metricVersion:1,financeVersion:1,metricSequence:5,metricDue:['deposit','deposit_flows','deposit_refunds','statement']};
+      if(route==='summary/finish'){uploads.push(input.group);return {saved:true};}
+      return {released:true};
+    },readMetric:async(_,group)=>{reads.push(group);return {funds:{statement}};}});
+  const bound=await f.deps.bindSeller(f.pages[0].sender,2);
+  await controller.scan(connection,{bound:{...bound,shop:{...bound.shop,sellerType:2}}});
+  assert.deepEqual(reads,['funds']);
+  assert.deepEqual(uploads,['funds']);
+  assert.match(f.session.operationsAutoStatus.message,/资金数据已更新/);
+  assert.doesNotMatch(f.session.operationsAutoStatus.message,/保证金|未读全/);
+});
+
 test('recovered financial receipts do not turn incomplete uploads into successful reads',async()=>{
   const f=simulation(),connection={origin,username,credential:'device'},uploads=[];
   const controller=createAutoSync({...f.deps,storedSession:async()=>connection,checkReceipt:async()=>{},

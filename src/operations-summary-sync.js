@@ -1,4 +1,4 @@
-import {operationsShopKey} from './operations-model.js';
+import {isLocalShop,operationsShopKey} from './operations-model.js';
 import {normalizeProductCount, readShopMetric} from './operations-summary-read.js';
 import {isRateLimited, shopHealthPacer} from './shop-health-adapter.js';
 import {uploadCatalog} from './operations-product-sync.js';
@@ -51,6 +51,7 @@ export async function syncDueShopMetrics({bound, clockKey, local, save, now, acc
   const clocks = (await local.get(clockKey))[clockKey] || {};
   const observedAt = now();
   const due = groups.filter(group => {
+    if (group === 'deposit' && isLocalShop(bound.shop)) return false;
     if (!healthEnabled && (group === 'health' || group === 'violations')) return false;
     if (healthSynced && group === 'health') return false;
     if (financeVersion !== 1 && (group === 'deposit' || group === 'funds')) return false;
@@ -64,6 +65,7 @@ export async function syncDueShopMetrics({bound, clockKey, local, save, now, acc
     let value, failure;
     try {
       value = await read(bound, group, {pace, accountScope, financeVersion, now});
+      if (group === 'deposit' && value === null) continue;
     } catch (error) {
       if (error.scopeChanged || error.productReadMessage) throw error;
       failure = error;

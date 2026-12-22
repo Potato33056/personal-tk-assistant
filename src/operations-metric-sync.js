@@ -1,4 +1,4 @@
-import {GROUP_RISK_LABEL,operationsShopKey} from './operations-model.js';
+import {GROUP_RISK_LABEL,isLocalShop,operationsShopKey} from './operations-model.js';
 import {readShopMetric} from './operations-summary-read.js';
 import {groups,summaryReceipt,summaryWriter} from './operations-summary-sync.js';
 import {readSellerPageQuery} from './product-adapter.js';
@@ -52,6 +52,7 @@ export function metricJob({chrome,request,connection,bound,now,read=readShopMetr
     const source={...bound,independent:true,payoutRateChars,pageContext:page.result};
     let status='metrics';
     for(const group of groups){
+      if(group==='deposit'&&isLocalShop(shop))continue;
       const parts=financial[group]?.filter(item=>metricDue.includes(item));
       if(parts ? !parts.length||financeVersion!==1 : !metricDue.includes(group))continue;
       if((group==='health'||group==='violations')&&grant.healthAllowed!==true)continue;
@@ -62,6 +63,7 @@ export function metricJob({chrome,request,connection,bound,now,read=readShopMetr
       try{
         if(cached)await bound.assertCurrent();
         value=cached||await read(source,group,{pace,accountScope:connection.credential,financeVersion,now,parts});
+        if(group==='deposit'&&value===null)continue;
       }catch(error){
         if(error.scopeChanged)throw error;
         retry=merchantPause(error);

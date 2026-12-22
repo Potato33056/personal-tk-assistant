@@ -1,5 +1,6 @@
 import {operatingStatus} from './web-metrics.js';
-import {currentReading} from '../src/operations-model.js';
+import {currentReading,isLocalShop} from '../src/operations-model.js';
+export {isLocalShop,localDepositNote} from '../src/operations-model.js';
 import {financeReadRef, flowStatus, hasPaymentTime, sameFinanceRead, statementNotice, withdrawalType} from './web-finance-status.js';
 
 // Money is a signed integer in 1/10000 of the original currency. Conversion is
@@ -113,6 +114,7 @@ function withdrawals(value,balance,retained) {
 }
 
 function markerFor(shop) {
+  if(isLocalShop(shop))return;
   const mark=shop.depositMark;
   const valid=n=>Number.isSafeInteger(n)&&n>=0;
   const timestamp=n=>valid(n)&&n>0&&Number.isFinite(new Date(n).getTime());
@@ -173,10 +175,11 @@ export function financeSyncInfo(row) {
 }
 
 export function depositRow(shop,rates,now) {
+  const status = operatingStatus(shop);
+  if(isLocalShop(shop))return {shop,status,local:true};
   const entry = shop.summary?.deposit, value = entry?.value;
   const account = value?.deposit_account;
   const balance = units(value?.deposit_balance), currency = value?.deposit_currency;
-  const status = operatingStatus(shop);
   const payable = units(account?.margin_payable_amount);
   // Keep old amounts visible but never treat a retained or stale balance as
   // current evidence for a payment request.
@@ -342,9 +345,11 @@ export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
   if (due) {view.shelf ||= 'active'; view.withdraw ||= 'all';}
   const size = ['50','100'].includes(view.size) ? Number(view.size) : 20;
   const period = months(now);
-  const base = shops.filter(shop=>scoped(shop,view.shelf)).map(shop=>deposit?depositRow(shop,rates,now):readFunds(shop,period,rates));
+  const sites = shops.filter(shop=>scoped(shop,view.shelf)).map(shop=>deposit?depositRow(shop,rates,now):readFunds(shop,period,rates));
+  // Local shops remain selectable and exportable without contributing to deposit statistics.
+  const base = deposit ? sites.filter(r=>!r.local) : sites;
   const groups = currencyGroups(base,rates);
-  const matching = base.filter(r=>{
+  const matching = sites.filter(r=>{
     if (view.shop && r.shop.key!==view.shop || view.currency && r.currency!==view.currency) return false;
     if (view.closed==='yes' && r.status!==3 || view.closed==='no' && r.status!==2) return false;
     if (!deposit) return true;
@@ -385,5 +390,5 @@ export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
     paymentCoverage:payments.filter(r=>r.current.count!==null).length,
     previousPaymentCoverage:payments.filter(r=>r.previous.count!==null).length};
   return {view, shops, stores:rows.map(r=>r.shop), base, groups, rows, visible, total:rows.length, hiddenWithdrawn,
-    size, pageCount, period, summary, deposit, due, now, rates, valuationByCard};
+    size, pageCount, period, summary, deposit, due, now, rates, valuationByCard, localCount:sites.length-base.length};
 }

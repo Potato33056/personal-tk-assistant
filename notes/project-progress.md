@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-22 · 本土店和跨境店保证金分流，本地完成。** 已确认的本土店保留展示，跳过保证金采集、补读和异常统计。跨境店照常处理，两个店型的账单与回款不变。见[实现与旧店铺识别](operations-same-account-handoff.md#ops-local-deposit-1222)和[本地验收](ui-acceptance-checklist.md#ops-local-deposit-1222)。广州和已交付扩展保持原状。
+
 **2026-12-22 · 绑定后漏同步修复，本地完成。** 复现旧的未绑定结果晚到、缺失顶层文档标识、身份复核短暂失败和两批之间后台中断。插件分开提示健康回执与资金等结果，增加[自动补查](operations-same-account-handoff.md#ops-health-followup-1222)。[本地模拟验收](ui-acceptance-checklist.md#ops-health-followup-1222)通过，未更新线上服务或已交付扩展。
 
 **2026-12-22 · 广州独立取价第三步。** `d384f71` 已在广州[原址切换](operations-same-account-handoff.md#ops-fx-live-1222)，保留原业务数据和主服务网络隔离。独立任务、冷备和公网资源通过核对。[正式网页登录后的汇率、估值与自动恢复](ui-acceptance-checklist.md#ops-fx-live-1222)均已通过。未更新扩展，未操作比特。

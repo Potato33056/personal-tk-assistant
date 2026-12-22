@@ -15,7 +15,7 @@ const sourceUrl = origin + '/api/v1/product/local/products/list?oec_seller_id=' 
 const shop = {sellerId,bindingKey:'900TH',region:'LOCAL-TH',origin};
 const noop = () => {};
 const bound = {shop, tabId:1, documentId:'doc', url, sourceUrl, assertCurrent:noop, assertPage:noop};
-const identity = {seller_id:sellerId, shop_region:'TH', seller_type:2};
+const identity = {seller_id:sellerId, shop_region:'TH', seller_type:1};
 const profile = {user_id_str:subject, email:'private'};
 const account = {opened:true, currency:'USD', available_balance:'US$1,200.09', margin_payable_amount:'1,500.00',
   margin_freeze_amount:'$300', margin_debt_freeze_amount:'20', margin_withdrawable_amount:'100',
@@ -269,7 +269,7 @@ test('130–133: identity, passport and region are distinct, only the refund lis
   assert.deepEqual(calls.map(s=>s.method),['GET','GET','GET','GET','GET','POST']);
   assert.equal(calls[1].url,origin+'/passport/account/info/v2/?aid=6556&language=en&get_info_type=2');
   assert.equal(new URL(calls[2].url).searchParams.get('shop_id'),subject);
-  assert.equal(new URL(calls[2].url).searchParams.get('sale_type'),'2');
+  assert.equal(new URL(calls[2].url).searchParams.get('sale_type'),'1');
   assert.deepEqual(calls.slice(3,5).map(x=>new URL(x.url).searchParams.get('flow_type')),['5','2']);
   assert.deepEqual(JSON.parse(calls[5].body),{biz_scenario:2,statuses:[0],pagination:{page:1,size:20}});
   assert.equal(calls[5].headers['content-type'],'application/json');
@@ -459,8 +459,24 @@ test('94/133/140: a repeated refund without a total cannot silently replace hist
   assert.equal(verified.deposit_refunds.length,21);
 });
 
+test('local sellers skip even detail retries before passport while funds still load on the same site',async()=>{
+  for(const seller of [{seller_type:2},{seller_type:'2',shop_type:1},{seller_type:null,shop_type:2}]){
+    const fixture=path=>path.endsWith('common/get')?{seller:{...identity,...seller}}:undefined;
+    for(const part of ['deposit','deposit_flows','deposit_refunds']){
+      const attempt=run('deposit',fixture,independent,[part]);
+      assert.equal(await attempt.result,null);
+      assert.deepEqual(paths(attempt.calls),['common/get']);
+    }
+    assert.equal((await run('funds',fixture,independent).result).funds.payouts.length,1);
+  }
+  const unknown=run('deposit',path=>path.endsWith('common/get')?
+    {seller:{...identity,seller_type:null,shop_biz_type:5}}:undefined);
+  await assert.rejects(unknown.result,/账户类型/);
+  assert.deepEqual(paths(unknown.calls),['common/get']);
+});
+
 test('130–131: unknown subject or sale type stops, unopened is zero, opened needs a real balance',async()=>{
-  for (const [seller,expected] of [[{seller_type:1,shop_biz_type:5},1],[{shop_type:2},2],[{shop_biz_type:5},2]]) {
+  for (const [seller,expected] of [[{seller_type:1,shop_biz_type:5},1],[{shop_type:'1'},1]]) {
     const {calls,result} = run('deposit',path=>path.endsWith('common/get') ?
       {seller:{...identity,seller_type:null,...seller}} : path.endsWith('account/get') ? {opened:false} : undefined);
     const value = await result;

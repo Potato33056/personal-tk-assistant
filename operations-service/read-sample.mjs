@@ -72,7 +72,7 @@ function ticket({shop,record:r},index) {
 function overview(ctx) {
   const scope=view(ctx,{page:'home'});
   const {metrics:m,stores}=scope;
-  const finance=stores.map(s=>depositRow(s,undefined,ctx.now));
+  const finance=stores.map(s=>depositRow(s,undefined,ctx.now)).filter(r=>!r.local);
   const deposits=currencyGroups(finance.filter(r=>r.currency)).map(g=>({
     currency:g.currency,count:g.count,balance:decimal(g.balance),locked:decimal(g.locked)}));
   const board=shopBoard(ctx.shops,!ctx.owner,ctx.now);

@@ -1,3 +1,9 @@
+// A regional API route can be local even for a cross-border seller.
+export function merchantSellerType(seller) {
+  const type = seller.seller_type ?? seller.shop_type;
+  return [1, 2, '1', '2'].includes(type) ? Number(type) : undefined;
+}
+
 // Aurora v3.2.2 resolves the current store once the seller identity endpoint is available.
 export async function readMerchantIdentity(pageUrl, parseResponse, {includeShopName = false} = {}) {
   const fail = (message, flags) => Object.assign(new Error(message), {productReadMessage:message}, flags);
@@ -37,6 +43,7 @@ export async function readMerchantIdentity(pageUrl, parseResponse, {includeShopN
     // Aurora v3.3.2 pluginShopSummary reads these two states from seller/common/get.
     const shopStatus = typeof seller.shop_status === 'string' ? Number(seller.shop_status) : seller.shop_status;
     return {sellerId, region, local, name:String(seller.shop_name||seller.global_shop_name||payload.data.company_name||'').trim(),bindingKey,
+      sellerType:merchantSellerType(seller),
       ...([2,3].includes(shopStatus) ? {shopStatus} : {})};
   } catch (error) {
     if (error?.productReadMessage) throw error;

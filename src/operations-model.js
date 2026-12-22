@@ -10,6 +10,8 @@ export const matchesOperationsBuild = value => !packagedOrigin ||
   (matchesOperationsProfile(value) && value.operationsProtocol === operationsProtocol);
 export const HEALTH_SYNC_INTERVAL = 15 * 60 * 60 * 1000;
 export const HEALTH_BATCH_SIZE = 200;
+export const isLocalShop = shop => shop?.sellerType === 2;
+export const localDepositNote = '本土店无需缴纳保证金';
 export const UNCONFIRMED_HEALTH_SYNC = '未能确认本次同步结果，请先刷新列表核对，避免重复提交。';
 export const UNCONFIRMED_BIND = '未能确认店铺绑定，请先刷新列表核对，避免重复提交。';
 export const OPERATIONS_SECTIONS = ['violations', 'reviews', 'score', 'stats'];

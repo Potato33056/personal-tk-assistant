@@ -25,6 +25,19 @@ async function read(scope) {
   return {filename,text};
 }
 
+test('local shops stay in the deposit export with no old amounts or retry notices',async()=>{
+  const shop=demoShops(now).find(s=>s.summary?.deposit?.value?.deposit_balance);
+  shop.sellerType=2;
+  shop.summary.deposit.failedAt=now;
+  const scope=make('deposits',{},[shop]);
+  assert.equal(scope.summary.count,0);
+  assert.equal(scope.total,1);
+  const {text}=await read(scope);
+  const row=text.trimEnd().split('\r\n')[1];
+  assert.match(row,/本土店无需缴纳保证金/);
+  assert.doesNotMatch(row,/读取失败|未同步|待补缴|平台判定不足额|未开户|undefined/);
+});
+
 test('93: export all matching rows in the committed order, including earlier pages, never unfiltered totals',async()=>{
   for(const [options,count] of [[{index:3},42],[{sort:'created',direction:'asc'},42],
     [{dueDays:'3',sort:'deadline'},4],[{shop:'demo-US',region:'US'},6]]) {

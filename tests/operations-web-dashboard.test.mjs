@@ -70,9 +70,18 @@ test('T01–T04: zeros, shop labels and sync gaps never turn into action links',
 
 test('T17: an independently retained payout can go stale without a failed attempt',()=>{
   const s=checkedShop();
+  s.sellerType=2;
+  s.summary.deposit={failedAt:now};
   s.summary.funds={observedAt:now,fieldObservedAt:{payouts:now-30*day},value:{funds:{payouts:[]}}};
   const scope=query([s]);
   assert.match(overview(scope),/部分同步 0 家/);
+  assert.doesNotMatch(overview(scope),/保证金 1 家|最近读取失败或不完整/);
+  for(const sellerType of [undefined,1]){
+    const board=overview(query([{...s,sellerType}]));
+    assert.match(board,/部分同步 1 家/);
+    assert.match(board,/1 家最近读取失败或不完整/);
+    assert.doesNotMatch(board,/本土店无需缴纳保证金/);
+  }
   assert.equal(nextOverviewChange(scope),now+1);
   const after=overview({...scope,now:now+1});
   assert.match(after,/部分同步 1 家/);

@@ -92,6 +92,18 @@ test('118/127: a real list response carries only its original count and source f
   assert.deepEqual(f.writes.at(-1).value,{count:0});
 });
 
+test('local seller on a legacy product-linked session skips deposit clocks and continues funds',async()=>{
+  const writes=[],reads=[],state={};
+  const result=await syncDueShopMetrics({bound:{shop:{sellerType:2},assertPage(){}},clockKey:'clock',
+    local:{get:async()=>state,set:patch=>Object.assign(state,patch)},now:()=>hour,financeVersion:1,
+    read:async(_,group)=>{reads.push(group);return fields[group]??{funds:{}};},
+    save:async input=>{writes.push(input.group);return {saved:true};}});
+  assert.equal(result,'completed');
+  assert.deepEqual(reads,['identity','sps','growth','funds','health','violations']);
+  assert.deepEqual(writes,reads);
+  assert.equal(state.clock.deposit,undefined);
+});
+
 test('127: a receipt is single-use and source URL, page, region, seller and raw count must agree', async ()=>{
   const f=setup();
   const [receipt, context]=f.args(10);

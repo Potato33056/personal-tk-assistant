@@ -275,6 +275,48 @@ async function independent(t){
   return {...f,begin,finish,status,summary,advance};
 }
 
+test('verified local site keeps funds but has no deposit task, stale failure or detail access',{skip},async t=>{
+  const {send,request,web,b,begin,finish,release,summary,advance,restart}=await independent(t);
+  const local={...shop,sellerType:2};
+  const current=async()=>(await request('overview',web)).data.shops[0];
+  await send('shops/bind',{shop:local});
+  assert.equal((await current()).sellerType,2);
+  const lease=await begin({},b);
+  assert.deepEqual(lease.metricDue,[...basic,'statement','payouts']);
+  const submit=(group,value)=>finish(lease,group,value,{},b);
+  assert.equal((await submit('deposit',deposit)).saved,false);
+  for(const [group,value] of Object.entries({identity,sps,growth,funds:{funds:{statement,payouts:[],payouts_since:start}}})){
+    assert.equal((await submit(group,value)).saved,true);
+  }
+  assert.equal((await release(lease.autoId,b)).nextSyncAt,start+15*hour);
+  assert.equal((await summary()).deposit,undefined);
+  assert.deepEqual((await current()).summary.funds.value.funds.statement,statement);
+  await restart();
+  const cross=await begin({shop:{...shop,sellerType:1}});
+  assert.deepEqual(cross.metricDue,['deposit','deposit_flows','deposit_refunds']);
+  assert.equal((await finish(cross,'deposit',{...deposit,deposit_flows:[],deposit_refunds:[]})).saved,true);
+  await release(cross.autoId);
+  const old=await current();
+  assert.equal(old.sellerType,1);
+  assert.ok(old.depositMark);
+  advance(15*hour);
+  const retry=await begin();
+  assert.equal((await finish(retry,'deposit')).partial,true);
+  await release(retry.autoId);
+  assert.ok((await current()).summary.deposit.failedAt);
+  const upgraded=await begin({shop:local});
+  assert.deepEqual(upgraded.metricDue,[...basic,'statement','payouts']);
+  const row=await current();
+  assert.equal(row.sellerType,2);
+  assert.equal(row.summary.deposit,undefined);
+  assert.equal(row.depositMark,undefined);
+  assert.ok((await summary()).deposit.failedAt);
+  await request('finance/details',web,{key,group:'deposit',observedAt:start},409);
+  const {bindingKey,bindingRevision,revision}=old.depositMark;
+  await request('finance/mark',web,{key,bindingKey,bindingRevision,revision,observedAt:start,marked:true},409);
+  await request('finance/details',web,{key,group:'funds',observedAt:start});
+});
+
 test('independent tickets require the exact grant, negotiated parts and active owner, isolated from catalog receipts',{skip},async t=>{
   const {b,send,begin,finish,status,shelf,product,health,release}=await independent(t);
   assert.equal((await begin()).skipped,'unbound');

@@ -1,17 +1,17 @@
 // Test-only provider for the extension timer. All merchant responses pass
 // through installCommerceTransport on this transient extension page.
 import assert from 'node:assert/strict';
-import {sites,catalog,installCommerceTransport} from './operations-commerce-seller.mjs';
+import {sites,catalog,installCommerceTransport,merchantHosts} from './operations-commerce-seller.mjs';
 
 export async function checkCommerceSilent({control,context,origin,checkpoint,report,actions,db,saved}) {
   const inputs=[];
-  for(const {region,sellerId,origin:shopOrigin,bindingKey} of sites) {
+  for(const {region,sellerId,origin:shopOrigin,pageOrigin,bindingKey} of sites) {
     const page=await context.newPage();
-    await page.goto(shopOrigin+'/product/manage');
-    inputs.push({region,sellerId,origin:shopOrigin,bindingKey});
+    await page.goto(pageOrigin+'/product/manage');
+    inputs.push({region,sellerId,origin:shopOrigin,pageOrigin,bindingKey});
   }
   await control.bringToFront();
-  await control.evaluate(installCommerceTransport,{origin,hosts:Object.fromEntries(inputs.map(s=>[s.origin,s.region]))});
+  await control.evaluate(installCommerceTransport,{origin,hosts:merchantHosts});
   const start=report.calls.length;
   const result=await control.evaluate(async({origin,inputs})=>{
     const {createProductLoader}=await import(chrome.runtime.getURL('operations-product-loader.js'));
@@ -35,7 +35,7 @@ export async function checkCommerceSilent({control,context,origin,checkpoint,rep
     const started=Date.now();
     let manual;
     const options=async site=>{
-      const pageUrl=site.origin+'/product/manage';
+      const pageUrl=site.pageOrigin+'/product/manage';
       const tab=(await chrome.tabs.query({})).find(t=>t.url===pageUrl);
       const frame=()=>chrome.webNavigation.getFrame({tabId:tab.id,frameId:0});
       const doc=(await frame()).documentId;

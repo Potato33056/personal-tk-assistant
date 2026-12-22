@@ -8,8 +8,9 @@ const extension = path.resolve(process.argv[2] || 'src');
 const reports = path.resolve('reports');
 const api = 'https://summary.invalid';
 const pageOrigin = 'https://seller-th.tiktok.com';
+const merchantOrigin = 'https://api16-normal-sg.tiktokshopglobalselling.com';
 const sellerId = '9007199254740993128';
-const seller = {seller_id:sellerId, shop_region:'TH', seller_type:2, shop_code:'TH-S', shop_status:2, shop_name:'模拟测试店'};
+const seller = {seller_id:sellerId, shop_region:'TH', seller_type:1, shop_code:'TH-S', shop_status:2, shop_name:'模拟测试店'};
 const identity = {code:0,data:{seller, global_seller:{global_seller_id:'9999999999999999999',base_region:'TH'},
   ubo_region:'PRIVATE',base_region:'PRIVATE'}};
 const products = Array.from({length:5},(_,i)=>({
@@ -32,7 +33,7 @@ try {
   const apiRequests = [];
   const errors = [];
   let challengeDeposit=false;
-  await worker.evaluate(async ({api,pageOrigin,identity,listings})=>{
+  await worker.evaluate(async ({api,pageOrigin,merchantOrigin,identity,listings})=>{
     const localFetch=fetch;
     self.fixture={uploads:[],unknown:[],messages:[],sequence:0,catalog:[],paired:true,badges:false,riskReads:[]};
     chrome.storage.onChanged.addListener((changes,area)=>{
@@ -47,7 +48,7 @@ try {
     self.fetch = async (address,init={})=>{
       const url=new URL(address);
       if(url.origin===chrome.runtime.getURL('').slice(0,-1))return localFetch(address,init);
-      if(url.origin===pageOrigin){
+      if(url.origin===pageOrigin||url.origin===merchantOrigin){
         if(url.pathname==='/api/v3/seller/common/get')return Response.json(identity);
         if(url.pathname==='/api/v1/product/local/products/list'){
           if(fixture.automatic)fixture.productRequests++;
@@ -123,12 +124,13 @@ try {
       throw Error('Unexpected fixture request');
     };
     await chrome.storage.local.set({operationsAccountSession:{origin:api,username:'test',credential:'fixture'}});
-  },{api,pageOrigin,identity,listings});
+  },{api,pageOrigin,merchantOrigin,identity,listings});
   await context.route('https://**/*',async route=>{
     const url=new URL(route.request().url());
-    if(url.origin!==pageOrigin){errors.push(url.origin);return route.abort();}
+    if(url.origin!==pageOrigin&&url.origin!==merchantOrigin){errors.push(url.origin);return route.abort();}
     if(route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:'<main>Local seller fixture</main>'});
-    const reply=data=>route.fulfill({json:{code:0,data}});
+    const headers={'access-control-allow-origin':pageOrigin,'access-control-allow-credentials':'true'};
+    const reply=data=>route.fulfill({headers,json:{code:0,data}});
     apiRequests.push(url.pathname);
     switch(url.pathname){
       case '/favicon.ico':return route.fulfill({status:204});
@@ -140,7 +142,8 @@ try {
       case '/passport/account/info/v2/':return reply({user_id_str:'9007199254740996888',email:'PRIVATE'});
       case '/api/v1/seller/governance_margin/account/get':
         if(url.searchParams.get('shop_id')!=='9007199254740996888')errors.push('wrong account');
-        if(challengeDeposit)return route.fulfill({json:{code:10000}});
+        if(url.origin!==merchantOrigin||url.searchParams.get('sale_type')!=='1')errors.push('wrong cross-border endpoint');
+        if(challengeDeposit)return route.fulfill({headers,json:{code:10000}});
         return reply({opened:true,currency:'USD',available_balance:'$205.01',margin_payable_amount:'250',enough:false});
       case '/api/v1/seller/governance_margin/flow/list':
         return reply({count:1,records:[{flow_id:'fl-'+url.searchParams.get('flow_type'),quote_display:'-14.00',buyer:'PRIVATE'}]});
@@ -163,10 +166,10 @@ try {
   page.on('pageerror', error=>errors.push(error.message));
   page.setDefaultTimeout(9000);
   await page.goto(pageOrigin+'/product/manage');
-  await page.evaluate(async id=>{
-    await fetch('/api/v1/product/local/products/list?oec_seller_id='+id+'&aid=6556&fp=PRIVATE',
+  await page.evaluate(async ({merchantOrigin,sellerId})=>{
+    await fetch(merchantOrigin+'/api/v1/product/local/products/list?oec_seller_id='+sellerId+'&aid=6556&fp=PRIVATE',
       {headers:{'x-tt-oec-region':'TH','agw-js-conv':'str'}});
-  },sellerId);
+  },{merchantOrigin,sellerId});
   await page.locator('#tk-personal-page-root [data-open-main]').click();
   await page.frameLocator('#tk-personal-page-root iframe').locator('main').waitFor();
   const read = () => worker.evaluate(()=>self.fixture);
@@ -375,6 +378,8 @@ try {
   assert.equal(state.uploads[5].metricVersion,1);
   assert.deepEqual(order(state.catalog),fullRun);
   assert.equal(state.start.performanceVersion,1);
+  assert.equal(state.start.shop.sellerType,1);
+  assert.equal(state.start.shop.origin,merchantOrigin);
   assert.equal(state.queries.length,1);
   assert.deepEqual(state.queries[0].filter.product_ids,products.map(p=>p.product_id));
   assert.equal(state.performance.sequence,state.catalog.at(-1).body.sequence);

@@ -47,6 +47,14 @@ test('operations identity grants use the global seller and its mapped region, no
   assert.equal(us.bindingKey, globalId + 'MX');
   assert.equal(us.sellerId, sellerId);
   assert.equal(us.shopStatus, 2);
+  assert.equal(us.sellerType,undefined);
+  Object.assign(data.seller,{region_code:'US'});
+  assert.equal((await read()).local,true);
+  assert.equal((await read()).sellerType,undefined);
+  data.seller.seller_type='2';
+  assert.equal((await read()).sellerType,2);
+  data.seller.seller_type=1;
+  assert.equal((await read()).sellerType,1);
   data.seller.shop_region = 'TH';
   data.seller.shop_status = '3';
   const th = await read();

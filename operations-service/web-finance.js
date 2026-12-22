@@ -5,11 +5,12 @@ import {shopCell, table, sortButton, when, pageButtons} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
 import {csvButton} from './web-csv.js';
 import {icon} from './web-shell.js';
-import {currencyName, denomination, money, compareNumber, units, depositRow, currencyGroups, markRequest, stateLabel, financeSyncInfo} from './web-money.js';
+import {currencyName, denomination, money, compareNumber, units, depositRow, currencyGroups, markRequest,
+  stateLabel, financeSyncInfo, isLocalShop, localDepositNote} from './web-money.js';
 import {financeReadRef, flowType, flowStatus, paymentLabel, sameFinanceRead, statementNotice, withdrawalSucceeded} from './web-finance-status.js';
 
 const date = n=>n ? when(n) : '—';
-const syncGuide = '请登录星轨插件，打开已绑定且在用的店铺后台并保持登录。插件会按权限定期同步经营数据、保证金和回款。';
+const syncGuide = '请登录星轨插件，打开已绑定且在用的店铺后台并保持登录。插件会按权限定期同步经营数据、跨境店保证金和回款。';
 const unit = (n,code) => n == null ? '—' : money(n,denomination(code))+' '+(code?currencyName(code):'币种待核对');
 const yuan = n => n == null ? '—' : '¥'+money(n);
 const warn = text => `<small class="ops-warning">${e(text)}</small>`;
@@ -25,7 +26,8 @@ const sortHeader = (v,group,cols,defaultKey='') => {
 };
 
 export function homeDeposits(shops, view = {}, now) {
-  const active = shops.filter(s=>!s.shelved).map(s=>depositRow(s,undefined,now));
+  const stores = shops.filter(s=>!s.shelved);
+  const active = stores.filter(s=>!isLocalShop(s)).map(s=>depositRow(s,undefined,now));
   const groups = currencyGroups(active.filter(r=>r.currency));
   const key = ['balance','locked','count'].includes(view.groupSort)?view.groupSort:'balance';
   groups.sort(compareNumber(key,view.groupDirection==='asc'));
@@ -47,7 +49,7 @@ export function homeDeposits(shops, view = {}, now) {
       <td>${money(group.locked,digits)}</td><td>${group.count}</td></tr>`;
   }),'在用店铺保证金','money-currencies') :
     unopened || unknown || failed ? '' : active.length ? `<p class="ops-empty">尚未同步保证金。${syncGuide}</p>` :
-    '<p class="ops-empty">当前范围没有在用店铺。</p>';
+    `<p class="ops-empty">${stores.length?localDepositNote:'当前范围没有在用店铺'}。</p>`;
   return {due:due.length, shortage, unknownDue:active.filter(r=>!r.dueKnown).length, html:`<section class="ops-panel web-list money-home">
     <div class="ops-section-head"><h3>资金</h3><a href="/tk/deposits">保证金管理 →</a></div>
     ${content}${excluded && (groups.length || unopened || unknown || failed)?`<p class="ops-foot">${excluded}，未计入合计。</p>`:''}
@@ -146,7 +148,7 @@ function overview(scope) {
   const withdrawn=base.some(r=>r.state && r.state!=='unknown')?s.withdrawn:'—';
   const cards = deposit ?
     card('deposits','人民币合计',yuan(s.estimate),caption,explain('estimate','')) +
-    card('shops','店铺数',s.count,`已同步 ${s.known} 家`) + closedCard +
+    card('shops',scope.localCount?'计入保证金统计的店铺数':'店铺数',s.count,`已同步 ${s.known} 家`) + closedCard +
     card('funds','已提取店铺',withdrawn,base.some(r=>r.state==='manual')?'含人工标记 '+base.filter(r=>r.state==='manual').length+' 家':
       base.some(r=>r.state==='unknown')?'仅统计已确认状态':'不含部分提取','',withdrawn>0?'good':'neutral') :
     card('funds','在途资金（人民币）',yuan(s.estimate),`${s.known} / ${s.count} 家店已同步`,explain('estimate',title+'。金额来自卖家中心财务页。')) +
@@ -193,7 +195,7 @@ const depositIssues={
   not_enough:['只看保证金不够的店','当前只看平台判定不足额的店铺。补足后请在卖家中心同步。'],
   payable:['只看有保证金待补缴的店','当前只看待补缴金额大于零的店铺，平台判定不足额的店铺优先显示。']
 };
-function filters({view:v,deposit,shops,base,due}) {
+function filters({view:v,deposit,shops,base,due,localCount}) {
   const select = (name,label,choices) => {
     const items = new Map(choices);
     if (v[name] && !items.has(v[name])) items.set(v[name],'当前条件已不可用');
@@ -205,7 +207,7 @@ function filters({view:v,deposit,shops,base,due}) {
     ${due?`<label class="web-check"><input type="checkbox" value="${e(v.issue)}" name="issue" checked>${depositIssues[v.issue][0]}</label>`:''}
     ${shopPicker(shops,v.shop)}
     ${select('currency','按币种筛选',[['','全部币种'],...codes.map(key=>[key,currencyName(key)])])}
-    ${deposit?select('withdraw','按提取状态筛选',[[due?'open':'','未提取 + 部分提取'],['none','未提取'],['part','部分提取'],['full','已提取'],
+    ${deposit?select('withdraw','按提取状态筛选',[[due?'open':'',localCount&&!due?'隐藏已提取店铺':'未提取 + 部分提取'],['none','未提取'],['part','部分提取'],['full','已提取'],
       ['manual','人工标记已提取'],['all','全部状态']]):''}
     ${select('closed','按是否封店筛选',[['','封店与未封店'],['yes','只看封店'],['no','只看未封店']])}
     ${select('shelf','按是否搁置筛选',[[due?'all':'','含搁置店铺'],['active','不含搁置店铺'],['only','只看搁置店铺']])}
@@ -250,6 +252,8 @@ function depositList({view,visible,now}) {
     ['recent','最近提取流水'],'提取状态',['synced','最近同步'],'操作'],'balance');
   const rows = visible.map(r=>{
     const {shop, account, balance, currency, margin, due, shortage} = r;
+    if(r.local)return `<tr><td>${shopCell(shop)}${flags(r)}</td><td>${e(regionName(shop))}</td>
+      <td colspan="${cols.length-2}"><div class="money-state">${localDepositNote}</div></td></tr>`;
     const recent=r.recent==null?'—':`<b class="money-withdrawn">${money(r.recent)}</b>`;
     return `<tr><td>${shopCell(shop)}${flags(r)}${account?.opened===false?tag('未开户'):''}
       ${shortage?tag('平台判定不足额','danger'):''}${due?tag('待补缴 '+unit(due,currency),'warning'):''}</td>
@@ -316,7 +320,7 @@ export function financePage(scope) {
   const choices=[20,50,100].map(n=>`<option value="${n}" ${size===n?'selected':''}>${n} 家/页</option>`).join('');
   const unknown = deposit && !view.withdraw && scope.rows.some(r=>r.state==='unknown');
   return `${due?`<p class="money-note">${depositIssues[view.issue][1]}</p>`:''}
-    ${overview(scope)}${totals(scope)}<section class="ops-panel web-list money-list">
+    ${scope.localCount && !scope.base.length?'':overview(scope)+totals(scope)}<section class="ops-panel web-list money-list">
     <div class="ops-section-head money-toolbar"><div class="ops-heading"><h3>${deposit?'店铺保证金':'店铺在途与回款'}</h3><span>${total} 家</span></div>
       ${filters(scope)}</div>
     ${unknown?'<p class="ops-foot">未同步或提取状态待核对的店铺也列在这里，未计入已提取。</p>':''}
@@ -433,7 +437,7 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
     return;
   }
   const row = scope.visible.find(r=>r.shop.key===key);
-  if (!row) return;
+  if (!row || row.local) return;
   const {shop,entry}=row;
   const group = scope.deposit?'deposit':'funds';
   let target;

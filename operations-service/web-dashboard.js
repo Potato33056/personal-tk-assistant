@@ -8,7 +8,7 @@ import {when, whenWithSeconds, label, badge, shopButton, shopCell, table, sortBu
 import {shopPicker} from './web-shop-picker.js';
 import {csvButton} from './web-csv.js';
 import {financePage} from './web-finance.js';
-import {depositRow, denomination, currencyName, money} from './web-money.js';
+import {depositRow, denomination, currencyName, money, localDepositNote} from './web-money.js';
 import {overview,reviewOverview,tile} from './web-overview.js';
 import {deadlineStamp, deadlineText} from './web-charts.js';
 import {firstUse} from './web-shell.js';
@@ -277,7 +277,8 @@ function shopIndicators(shop,demo,now) {
     <td${tone?' data-sps="'+tone+'"':''}>${display(rating)}${score === null ? '<small>暂无评分</small>' : ''}${readWarning(sps)}</td>`;
 }
 function balanceCell(shop) {
-  const {entry,balance,currency}=depositRow(shop);
+  const {entry,balance,currency,local}=depositRow(shop);
+  if(local)return `<td><small>${localDepositNote}</small></td>`;
   const amount=balance!=null && currency?money(balance,denomination(currency))+' '+currencyName(currency):'—';
   const tip=entry?.value && entry.observedAt ? '可用余额 · '+whenWithSeconds(entry.observedAt)+'（北京时间）' :
     entry?.failedAt?'保证金读取失败':'保证金尚未同步';
