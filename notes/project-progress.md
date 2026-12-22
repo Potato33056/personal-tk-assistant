@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-22 · 绑定后漏同步修复，本地完成。** 复现旧的未绑定结果晚到、缺失顶层文档标识、身份复核短暂失败和两批之间后台中断。插件分开提示健康回执与资金等结果，增加[自动补查](operations-same-account-handoff.md#ops-health-followup-1222)。[本地模拟验收](ui-acceptance-checklist.md#ops-health-followup-1222)通过，未更新线上服务或已交付扩展。
+
 **2026-12-22 · 广州独立取价第三步。** `d384f71` 已在广州[原址切换](operations-same-account-handoff.md#ops-fx-live-1222)，保留原业务数据和主服务网络隔离。独立任务、冷备和公网资源通过核对。[正式网页登录后的汇率、估值与自动恢复](ui-acceptance-checklist.md#ops-fx-live-1222)均已通过。未更新扩展，未操作比特。
 
 **2026-12-22 · 独立取价第二步已在本地完成。** 正式运营中心的回环网络限制阻止直接访问外部行情。已实现[独立任务与只读缓存](operations-same-account-handoff.md#ops-fx-worker-1222)、[分币种有效期与失败重试](operations-inventory.md#ops-fx-worker-1222)及异常提示。[本地验证](ui-acceptance-checklist.md#ops-fx-worker-1222)与线上验收分开。广州仍是 .37，未改服务器、比特或扩展，待授权后再部署并核对正式登录态。

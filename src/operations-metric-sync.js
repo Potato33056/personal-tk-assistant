@@ -41,7 +41,7 @@ export function metricJob({chrome,request,connection,bound,now,read=readShopMetr
       return false;
     }
   }
-  async function run(grant,snapshot){
+  async function run(grant,snapshot,updates){
     const {metricDue,metricSequence,autoId,financeVersion,payoutRateChars}=grant;
     const save=summaryWriter(local,send,scope,pendingKey,metricSequence,autoId);
     const pace=shopHealthPacer();
@@ -73,8 +73,17 @@ export function metricJob({chrome,request,connection,bound,now,read=readShopMetr
       if(retry==='limited'||retry==='blocked')return retry;
       if(!reply?.saved)return reply?.saved===false?'changed':'unconfirmed';
       const detail=value?.funds??value?.deposit_account;
-      if(retry==='denied'||(detail&&Object.values(detail).includes('denied')))status='denied';
-      else if(status==='metrics'&&(failed||reply.partial))status='partial';
+      const denied=retry==='denied'||(detail&&Object.values(detail).includes('denied'));
+      // A status lookup confirms storage, but does not return the partial flag.
+      const partial=failed||reply.partial||denied||parts?.some(part=>{
+        if(part==='deposit')return !value.deposit_account;
+        const field=part.replace('deposit_','');
+        const data=group==='funds'?detail:value;
+        return data?.[part]===undefined||detail?.[field+'_error']||data?.[field+'_capped'];
+      });
+      if(parts)updates.push(partial?group+'Partial':group);
+      if(denied)status='denied';
+      else if(status==='metrics'&&partial)status='partial';
     }
     return status;
   }

@@ -203,9 +203,10 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     if(!automatic)return false;
     if(connection.autoSyncVersion===1)return true;
     if(negotiated?.credential!==connection.credential||negotiated?.retryAt<=now()){
-      const probe=request(connection,'health').then(reply=>reply?.autoSyncVersion===1,error=>{
+      const probe=request(connection,'health').then(reply=>reply?.autoSyncVersion===1,async error=>{
         if(error.status===404)return false;
-        return automatic.retryOnDisconnect(connection,error);
+        await automatic.retryOnDisconnect(connection,error);
+        throw error;
       });
       const entry={credential:connection.credential,probe};
       negotiated=entry;
@@ -403,6 +404,9 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         throw error;
       }
       const marker=receiptKey(connection,bound.shop);
+      // Cover the gap between the health upload and acquiring a metrics lease.
+      // The alarm rediscovers live pages and asks for due work, never replays data.
+      if(modern&&force&&!rateLimited)await automatic.recheck(connection).catch(()=>{});
       if(modern)await local.set({[marker]:{key,sequence,...(ticket.batchId?{batchId:ticket.batchId}:{})}});
       let result;
       try{
@@ -726,7 +730,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       await bound.assertCurrent();
       if (message.type === 'OPERATIONS_SYNC') {
         const sync=await collect(connection,bound,{force:true});
-        if(automatic&&!sync.rateLimited)void trigger(connection,{bound,resumeMetrics:true}).catch(()=>{});
+        if(automatic&&!sync.rateLimited)void trigger(connection,{bound,resumeMetrics:true,afterHealth:true}).catch(()=>{});
         return sync;
       }
       const result = await healthRequest(connection, 'shops/bind', {shop: bound.shop,
@@ -742,7 +746,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         result.sync = {error: error.message};
         if(error.scopeChanged||error.manualVerification||error.productReadMessage||error.rateLimited)return result;
       }
-      if(automatic&&!result.sync.rateLimited)void trigger(connection,{bound,resumeMetrics:true}).catch(()=>{});
+      if(automatic&&!result.sync.rateLimited)void trigger(connection,{bound,resumeMetrics:true,afterHealth:true}).catch(()=>{});
       return result;
     }
     throw new Error('未知运营中心操作。');

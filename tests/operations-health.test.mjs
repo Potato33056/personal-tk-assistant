@@ -847,10 +847,10 @@ test('manual sync reports this attempt’s violation count only for saved, compl
   await click('sync');
   assert.match(host.innerHTML,/确认绑定店铺/);
   await click('bind');
-  assert.match(host.innerHTML,/已绑定。当前店铺已同步，违规记录 3 条/);
+  assert.match(host.innerHTML,/已绑定。店铺健康数据已同步，违规记录 3 条/);
   state.firstBind=false;
   for(const [result,expected] of [
-    [{saved:true,recordCount:0},/当前店铺已同步，违规记录 0 条/],
+    [{saved:true,recordCount:0},/店铺健康数据已同步，违规记录 0 条/],
     [{saved:true,recordCount:1,problems:['差评']},/违规记录 1 条。差评本次未完整读取/],
     [{saved:true,recordCount:1,problems:['健康分','差评','商责差评率'],rateLimited:true},/违规记录 1 条。健康分、差评、商责差评率本次未完整读取，已触发限流，请稍后重试/],
     [{saved:true,recordCount:0,problems:['违规记录']},/违规记录本次未完整读取/],
@@ -913,10 +913,10 @@ test('manual sync receipt precedes the refresh and remains visible if only the l
   state.overviewError=refresh.promise;
   const pending=click('sync');
   await new Promise(resolve=>setImmediate(resolve));
-  assert.match(host.innerHTML,/当前店铺已同步，违规记录 4 条/);
+  assert.match(host.innerHTML,/店铺健康数据已同步，违规记录 4 条/);
   refresh.resolve({ok:false,status:503,error:'暂不可用'});
   await pending;
-  assert.match(host.innerHTML,/当前店铺已同步，违规记录 4 条.*列表刷新失败/);
+  assert.match(host.innerHTML,/店铺健康数据已同步，违规记录 4 条.*列表刷新失败/);
   assert.equal(requests.filter(q=>q.type==='OPERATIONS_SYNC').length,1);
 });
 

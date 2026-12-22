@@ -29,6 +29,8 @@ const shops=['清迈生活馆','滨海家居','山野小铺','日和文具','岛
 function init({shops,address}){
   const local={},listeners=new Set();
   const state=self.sample={shops,enabled:false,authenticated:false,actions:[],errors:[]};
+  state.notice=(username,message)=>listeners.forEach(fn=>fn({operationsAutoStatus:{
+    newValue:{account:JSON.stringify([address,username]),message}}},'session'));
   const sendMessage=async ({type,...message})=>{
     const ok=data=>({ok:true,data:structuredClone(data)});
     state.actions.push(type);
@@ -296,10 +298,20 @@ try{
   await el('dialog[data-ops-dialog]').filter({hasText:'恢复原授权下 2 个站点及其历史记录，保留原忽略设置'}).waitFor();
   await el('[data-ops-action=bind]').click();
   const receipt=el('[data-ops-status]');
-  await receipt.filter({hasText:'已绑定。当前店铺已同步，违规记录 2 条'}).waitFor();
+  await receipt.filter({hasText:'已绑定。店铺健康数据已同步，违规记录 2 条'}).waitFor();
+  assert.match(await receipt.innerText(),/资金、保证金和经营指标另行检查/);
+  const automatic=el('[data-auto-status]');
+  await page.evaluate(()=>sample.notice('其他账号','其他店铺的提示'));
+  assert.equal(await automatic.isVisible(),false);
+  await page.evaluate(()=>sample.notice('演示账号','最近检查 1 家店 · 清迈生活馆 · TH · 保证金数据已更新 · 资金未读全'));
+  await automatic.filter({hasText:'本浏览器自动检查'}).waitFor();
+  assert.match(await automatic.innerText(),/清迈生活馆.*资金未读全/);
+  await capture('health-and-funds');
   await page.evaluate(()=>sample.dropReply=true);
   await el('[data-ops-action=sync]').click();
   await receipt.filter({hasText:'未能确认本次同步结果'}).waitFor();
+  await page.evaluate(()=>sample.notice('演示账号','最近检查 1 家店 · 清迈生活馆 · TH · 资金数据已更新'));
+  assert.match(await automatic.innerText(),/资金数据已更新/);
   assert.match(await receipt.innerText(),/刷新列表.*避免重复提交/);
   assert.doesNotMatch(await receipt.innerText(),/已同步|未保存|违规记录 \d+ 条/);
   await capture('sync-unconfirmed');
@@ -309,7 +321,7 @@ try{
   assert.equal(await page.evaluate(()=>sample.boundWith),'fixture-reconnect');
   await page.evaluate(()=>sample.dropReply=false);
   await el('[data-ops-action=sync]').click();
-  await receipt.filter({hasText:'当前店铺已同步，违规记录 0 条'}).waitFor();
+  await receipt.filter({hasText:'店铺健康数据已同步，违规记录 0 条'}).waitFor();
   assert.equal(await page.evaluate(()=>sample.actions.filter(t=>t==='OPERATIONS_SYNC').length),2);
   // Navigate via the same extension route with a fresh mock session for read-only checks.
   const before=await page.evaluate(()=>sample.errors);

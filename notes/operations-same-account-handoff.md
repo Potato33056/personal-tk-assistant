@@ -1,5 +1,17 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-health-followup-1222"></a>
+
+## 2026-12-22 · 绑定后的资金和经营数据补查（本地）
+
+以 `d384f71` 和扩展 .37 为基线。仅修改扩展、模拟测试和项目记录。广州未部署，未接触比特、TUN 或真实商家后台。此前观察到的健康数据完整、整份经营摘要空缺，可以在本地复现。缺少当时扩展的任务记录，无法判定那家店具体走了哪个分支。
+
+- 旧版在绑定前检查与绑定后触发重叠时只等旧结果，旧的未绑定结果会吞掉新触发。现在同店收到明确的绑定或手动健康同步触发后，遇到旧的未绑定结果，再按最新页面和会话申请一次。正常的重复页面事件仍合并。
+- 健康读取能在缺少顶层文档标识时完成，资金任务却不能启动。此前可能只剩 15 小时后的检查。身份重读暂时失败、扩展后台在两批之间停止，也可能没有短时唤醒。现在主动健康读取完成、发送前先约一次 5 分钟后复核，后续触发时也检查是否排好，复用更早的到期闹钟。健康开关关闭或复用回执时仍能安排。正常完成也可能多一次到期核对，服务只安排到期分项。
+- 只重新发现有效商家页、校验授权和核对回执，不保存待重发的资金内容。没有可核实的页面时需等商家后台重新可用。人工验证、限流及其他配置占用仍由现有规则处理，不能承诺 5 分钟内取得数据。
+
+参考 [Chrome 扩展闹钟示例](https://github.com/GoogleChrome/chrome-extensions-samples/tree/main/api-samples/alarms)、[Workbox 队列](https://github.com/GoogleChrome/workbox/blob/v7/packages/workbox-background-sync/src/Queue.ts)和 [MV3 后台生命周期](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle)。沿用星轨按店申请和核验机制，未引入依赖或增加权限。见[显示与数据口径](operations-inventory.md#ops-health-followup-1222)和[本地验收](ui-acceptance-checklist.md#ops-health-followup-1222)。
+
 <a id="ops-fx-live-1222"></a>
 
 ## 2026-12-22 · 独立取价第三步，广州原址升级

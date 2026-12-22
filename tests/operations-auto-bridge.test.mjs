@@ -69,6 +69,33 @@ const auth={accountOrigin:origin,accountUsername:username};
 const auto={type:'OPERATIONS_AUTO',contextEpoch:2};
 const key=operationsShopKey(sg);
 
+test('a late unbound reply cannot consume the post-bind scan, even when a page event follows it',async()=>{
+  const f=simulation(),connection={origin,username,credential:'device'};
+  const waiting=Promise.withResolvers(),reply=Promise.withResolvers(),calls=[];
+  const source=await f.deps.bindSeller(f.pages[0].sender,2);
+  const controller=createAutoSync({...f.deps,storedSession:async()=>connection,checkReceipt:async()=>{},
+    request:async(_,route,input)=>{
+      calls.push(route);
+      if(calls.length===1){waiting.resolve();return reply.promise;}
+      if(route==='auto/start'){
+        assert.equal(input.resumeMetrics,true);
+        return {autoId:'grant',expiresAt:base+3600000,healthEnabled:false,productEnabled:false,
+          metricVersion:1,financeVersion:1,metricSequence:1,metricDue:['statement','payouts']};
+      }
+      if(route==='summary/finish')assert.deepEqual(input.value.funds.statement,statement);
+      return {saved:true,released:true};
+    }});
+  const first=controller.scan(connection,{bound:source});
+  await waiting.promise;
+  const binding=controller.scan(connection,{bound:source,resumeMetrics:true,afterHealth:true});
+  const tab=controller.scan(connection,{bound:source});
+  await new Promise(resolve=>setImmediate(resolve));
+  reply.resolve({skipped:'unbound'});
+  await Promise.all([first,binding,tab]);
+  assert.deepEqual(calls,['auto/start','auto/start','summary/finish','auto/finish']);
+  assert.match(f.session.operationsAutoStatus.message,/资金/);
+});
+
 test('one serial queue deduplicates pages, separates sites and never runs an unapproved module', async()=>{
   const f=simulation(),connection={origin,username,credential:'device'};
   const calls=[],active=new Set();
@@ -195,7 +222,10 @@ test('direct login to an in-memory service, first binding, lost receipt, restart
   const bind=await send({type:'OPERATIONS_BIND',...auth,key:operationsShopKey(th),bindingKey:th.bindingKey,contextEpoch:2},
     {...app,tab:f.pages[2].sender.tab});
   assert.equal(bind.sync.saved,true);
-  await until(()=>routes.filter(r=>r==='auto/start').length===3);
+  await until(()=>routes.filter(r=>r==='auto/finish').length===2);
+  const {rows:[newShop]}=await service.db.query('SELECT summary FROM operations_shops WHERE shop_key=$1',[operationsShopKey(th)]);
+  assert.deepEqual(newShop.summary.funds.value.funds.statement,statement);
+  assert.equal(newShop.summary.deposit.value.deposit_balance,'0');
   await f.startup();
   assert.deepEqual(f.reads,[sg,th]);
   f.pages=f.pages.slice(0,1);
@@ -220,6 +250,71 @@ test('direct login to an in-memory service, first binding, lost receipt, restart
   assert.equal(f.alarm.size,0);
   assert.equal(f.session.operationsAutoStatus,undefined);
 });
+
+for(const interruption of ['no document','identity lookup','worker stop']){
+  test('binding survives '+interruption+' between health and the first metrics grant',{skip},async t=>{
+    locks(t);
+    const {fixture}=await import('../operations-service/acceptance-fixture.mjs');
+    const service=await fixture(t,{fixtureMode:false}),headers=await service.device();
+    const f=simulation(),routes=[],reads=[];
+    f.pages=f.pages.slice(0,1);
+    f.local.operationsAccountSession={origin,username,credential:headers.authorization.slice(7),autoSyncVersion:1};
+    await service.request('device/health',headers,{enabled:true});
+    const status=async()=>(await service.db.query('SELECT snapshot,summary FROM operations_shops WHERE shop_key=$1',[key])).rows[0];
+    const bind=f.deps.bindSeller;
+    const gate=Promise.withResolvers();
+    f.deps.bindSeller=async(sender,epoch)=>{
+      const source=await bind(sender,epoch);
+      if(sender.frameId===0)return source;
+      if(interruption==='no document')return {...source,documentId:undefined};
+      return {...source,assertCurrent:async()=>{
+        await source.assertCurrent();
+        if(!routes.includes('sync/finish'))return;
+        if(interruption==='worker stop')return gate.promise;
+        throw new TypeError('temporary identity read error');
+      }};
+    };
+    f.deps.readMetric=async(...args)=>{reads.push(args[1]);return metricValue(...args);};
+    t.mock.method(globalThis,'fetch',async(address,options)=>{
+      assert.ok(address.startsWith(origin+'/api/v1/device/'));
+      const route=address.split('/device/')[1];
+      routes.push(route);
+      const response=await service.request('device/'+route,headers,options.body&&JSON.parse(options.body));
+      return Response.json(response.data);
+    });
+    const send=f.create();
+    const result=await send({type:'OPERATIONS_BIND',...auth,key,bindingKey:sg.bindingKey,contextEpoch:2},
+      {...app,frameId:3,tab:f.pages[0].sender.tab});
+    assert.equal(result.sync.saved,true);
+    if(interruption!=='worker stop')await until(()=>f.session.operationsAutoStatus?.message.startsWith('最近检查'));
+    const first=await status();
+    assert.equal(first.snapshot.score.value,238);
+    assert.equal(first.summary,null);
+    const delay=f.alarm.get(dueAlarm)?.scheduledTime-base;
+    assert.ok(delay>0&&delay<=300000,'no short wakeup after '+interruption+': '+delay);
+    if(interruption==='no document')assert.match(f.session.operationsAutoStatus.message,/商家后台/);
+    f.alarm.delete(dueAlarm);
+    f.time+=delay;service.advance(delay);
+    f.create();
+    await f.onAlarm({name:dueAlarm});
+    const recovered=await status();
+    assert.deepEqual(recovered.summary.funds.value.funds.statement,statement);
+    assert.deepEqual(recovered.summary.funds.value.funds.payouts,[]);
+    assert.equal(recovered.summary.funds.value.funds.payouts_since,base-1);
+    assert.equal(recovered.summary.funds.observedAt,f.time);
+    assert.ok(recovered.summary.deposit.observedAt);
+    assert.equal(routes.filter(route=>route==='sync/finish').length,1);
+    assert.equal(f.reads.length,1);
+    assert.equal(reads.filter(group=>group==='funds').length,1);
+    assert.equal(reads.filter(group=>group==='deposit').length,1);
+    assert.match(f.session.operationsAutoStatus.message,/资金/);
+    await f.onAlarm({name:dueAlarm});
+    assert.equal(f.reads.length,1);
+    assert.equal(reads.filter(group=>group==='funds').length,1);
+    assert.equal(reads.filter(group=>group==='deposit').length,1);
+    assert.equal(f.alarm.get(dueAlarm).scheduledTime,base+HEALTH_SYNC_INTERVAL);
+  });
+}
 
 test('login reads metrics without a product page, reconciles a lost receipt and retries just growth and payouts', {skip},async t=>{
   locks(t);
@@ -288,6 +383,42 @@ test('login reads metrics without a product page, reconciles a lost receipt and 
   assert.equal(last.growth.value.order_limit,0);
   assert.equal(last.growth.observedAt,f.time);
   assert.equal(f.alarm.get(dueAlarm).scheduledTime,base+15*3600000);
+});
+
+test('recovered financial receipts do not turn incomplete uploads into successful reads',async()=>{
+  const f=simulation(),connection={origin,username,credential:'device'},uploads=[];
+  const controller=createAutoSync({...f.deps,storedSession:async()=>connection,checkReceipt:async()=>{},
+    request:async(_,route,input)=>{
+      if(route==='auto/start')return {autoId:'ticket',expiresAt:base+3600000,healthEnabled:false,productEnabled:false,
+        metricVersion:1,financeVersion:1,metricSequence:5,metricDue:['deposit','deposit_flows','statement','payouts']};
+      if(route==='summary/finish'){uploads.push(input.group);throw new TypeError('lost reply');}
+      if(route==='summary/status')return {groups:[...uploads]};
+      return {released:true,nextSyncAt:base+300000};
+    },readMetric:async(_,group)=>group==='deposit'?
+      {deposit_account:{opened:true},deposit_flows:[],flows_capped:true}:
+      {funds:{statement,payouts_error:'failed'}}});
+  await controller.scan(connection,{bound:await f.deps.bindSeller(f.pages[0].sender,2)});
+  assert.deepEqual(uploads,['deposit','funds']);
+  assert.match(f.session.operationsAutoStatus.message,/甲 · SG.*保证金未读全.*资金未读全/);
+  assert.doesNotMatch(f.session.operationsAutoStatus.message,/已更新|已同步/);
+});
+
+test('a disabled health read still schedules a page check without bypassing seller verification',async()=>{
+  const f=simulation(),connection={origin,username,credential:'device'},requests=[];
+  const controller=createAutoSync({...f.deps,storedSession:async()=>connection,checkReceipt:async()=>{},
+    observeSeller:(_,sender,epoch)=>f.deps.bindSeller(sender,epoch),
+    request:async(_,route,input)=>{requests.push([route,input.resumeMetrics]);return {skipped:'blocked'};}});
+  f.pages=f.pages.slice(0,1);
+  const source=await f.deps.bindSeller(f.pages[0].sender,2);
+  await controller.scan(connection,{bound:{...source,documentId:undefined},afterHealth:true,resumeMetrics:true});
+  assert.deepEqual(requests,[]);
+  assert.equal(f.alarm.get(dueAlarm).scheduledTime,base+300000);
+  f.time+=300000;
+  f.alarm.delete(dueAlarm);
+  await controller.scan(connection,{alarm:true});
+  assert.deepEqual(requests,[['auto/start',undefined]]);
+  assert.match(f.session.operationsAutoStatus.message,/完成验证/);
+  assert.equal(f.alarm.size,0);
 });
 
 test('per-item denial continues, authentication or throttling stops the remaining work without losing a confirmed statement',async()=>{

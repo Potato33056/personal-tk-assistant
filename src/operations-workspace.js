@@ -16,7 +16,8 @@ function syncMessage(result) {
     const hint = result.rateLimited ? '已触发限流，请稍后重试。' : '请查看最近同步状态。';
     return records + result.problems.join('、') + '本次未完整读取，' + hint;
   }
-  return counted ? '当前店铺已同步，违规记录 ' + count + ' 条' : '当前店铺已同步，违规记录数量待核对。';
+  const records=counted?'违规记录 '+count+' 条':'违规记录数量待核对';
+  return '店铺健康数据已同步，'+records+'。资金、保证金和经营指标另行检查，请保持商家后台已登录。';
 }
 
 export async function openOperationsWebsite(page) {
@@ -127,6 +128,8 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
       ${accountCenter ? `<button type="button" data-ops-action="website" ${busy ? 'disabled' : ''}>${waitingAccess?.website ? '等待授权…' : '网站登录'}</button>` : ''}
     </div></form>`;
   const status = () => `<p data-ops-status role="status" class="${isError?'ops-error':''}">${e(message)}</p>`;
+  const autoText=value=>value?'本浏览器自动检查 · '+value:'';
+  const autoStatus=()=>`<p data-auto-status role="status" ${data?.autoStatus?'':'hidden'}>${e(autoText(data?.autoStatus))}</p>`;
   function render() {
     if (!active()) return;
     if (account?.reloadRequired) {
@@ -161,13 +164,14 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         data?.healthEnabled === true ? `<button type="button" class="primary" data-ops-action="sync" ${canRead && !busy ? '' : 'disabled'}>同步当前店铺</button>` :
         `<button type="button" class="primary" data-ops-action="enable" ${busy ? 'disabled' : ''}>登录星轨账号</button>`}
       </div>${!showLogin ? status() : ''}
+      ${account?.authenticated ? autoStatus() : ''}
       ${showLogin ? `<dialog data-ops-dialog aria-labelledby="operations-login-title">
         <h2 id="operations-login-title">星轨账号登录</h2>${loginForm()}
       </dialog>` : ''}
       ${confirmation ? `<dialog data-ops-dialog aria-labelledby="operations-bind-title">
         <h2 id="operations-bind-title">${confirmation.rebind?'确认重新绑定店铺':'确认绑定店铺'}</h2>
         ${confirmation.rebind?`<p>恢复原授权下 ${e(confirmation.rebind.count)} 个站点及其历史记录，保留原忽略设置。</p>`:''}
-        <p>绑定至 <strong>${e(account.username)}</strong>，并同步该店的违规和差评。</p>
+        <p>绑定至 <strong>${e(account.username)}</strong>。先同步店铺健康数据（含违规和差评），再自动检查资金、保证金和经营指标。</p>
         <dl><dt>当前店铺</dt><dd>${e(confirmation.name || confirmation.sellerId)}</dd>
           <dt>店铺 ID</dt><dd>${e(confirmation.sellerId)}</dd><dt>站点</dt><dd>${e(confirmation.region)}</dd></dl>
         <div class="operations-controls">
@@ -193,7 +197,7 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
         <h2>星轨账号</h2>
         <dl><dt>当前账号</dt><dd>${e(account.username)}</dd>
           <dt>运营中心地址</dt><dd>${e(account.origin)}</dd></dl>
-        <p data-auto-status role="status" ${data?.autoStatus?'':'hidden'}>${e(data?.autoStatus||'')}</p>
+        ${autoStatus()}
         ${status()}
         <div class="operations-controls">
           <button type="button" data-ops-action="logout" ${busy ? 'disabled' : ''}>退出登录</button>
@@ -516,12 +520,12 @@ export function mountOperationsWorkspace(host, {canRead, extension, epoch, healt
   // Revoke the old in-memory list (including export and binding controls) immediately across tabs.
   const changes = globalThis.chrome?.storage?.onChanged;
   function onSessionChange(update, area) {
-    if(area==='session' && active() && accountCenter && account?.authenticated && update.operationsAutoStatus){
+    if(area==='session' && active() && (health||accountCenter) && account?.authenticated && update.operationsAutoStatus){
       const next=update.operationsAutoStatus.newValue;
       const message=next?.account===JSON.stringify([account.origin,account.username])?next.message:'';
       if(data)data.autoStatus=message;
       const note=host.querySelector('[data-auto-status]');
-      if(note){note.textContent=message;note.hidden=!message;}
+      if(note){note.textContent=autoText(message);note.hidden=!message;}
       return;
     }
     if (area !== 'local' || !Object.hasOwn(update, 'operationsAccountSession') || !active()) return;

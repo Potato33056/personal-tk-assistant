@@ -1,5 +1,15 @@
 # 星轨 UI 规范 V1 · 验收清单
 
+<a id="ops-health-followup-1222"></a>
+
+## 2026-12-22 · 绑定后分批同步与漏项恢复（本地）
+
+- [背景和边界](operations-same-account-handoff.md#ops-health-followup-1222)。在旧实现上，正常绑定能取到资金和保证金。旧的未绑定响应晚到时只有一次任务申请。缺少文档标识时下一次核对延后 54,000,000 毫秒。身份重读失败和模拟工作线程停止时均无短期闹钟。
+- 修复后，`tests/operations-auto-bridge.test.mjs` 的 16 项通过。竞态只追加一次授权核对。内存服务的三种中断均由新建的扩展后台实例接收闹钟，核对账单、回款列表与覆盖时间、保证金及读取次数。再次唤醒没有重采健康、资金或保证金。补测缺少有效文档、验证未完成及部分上传丢回执。
+- Node 22.19.0 全量 1,810 项，主工作目录通过 1,786 项。其余 24 项使用同版副本在 v3.3.2 历史参考目录旁补测，相关 9 份文件共 136 项全部通过，重叠用例只计一次。
+- `operations-dashboard-ui-smoke.mjs` 核对绑定提示、健康与资金状态分开更新、其他账号提示隔离、未确认回执不被覆盖。浅色和深色，默认密度，宽 1440、1366、768、390、320，外部请求为零。截图在本地 reports/operations-dashboard-ui/health-and-funds-light.png 和 health-and-funds-dark.png。
+- `operations-profiles-mv3-smoke.mjs` 双配置竞争、断网、工作线程重启、补读缺项、旧回款不重读通过。`operations-summary-mv3-smoke.mjs` 模拟商家首页的独立采集、双标签去重、人工验证停止及回执查回通过。浏览器均为隔离测试配置，没有使用比特或真实店铺。
+
 <a id="ops-fx-live-1222"></a>
 
 ## 2026-12-22 · 广州独立取价第三步，线上验收

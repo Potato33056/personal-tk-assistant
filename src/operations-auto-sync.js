@@ -12,8 +12,10 @@ const labels={
   shelved:'店铺已搁置',ignored:'已忽略健康统计',disabled:'自动同步未开启',
   busy:'同店正在同步',interval:'尚未到同步时间',unconfirmed:'上传结果待核对',
   blocked:'请在商家后台完成验证',limited:'平台限流，已暂停',failed:'读取未完成',
+  noDocument:'无法确认商家后台页面，资金等数据待补查，请保持后台已登录',
+  funds:'资金数据已更新',fundsPartial:'资金未读全',deposit:'保证金数据已更新',depositPartial:'保证金未读全',
   changed:'店铺或授权已变化',partial:'部分数据未读全',empty:'商品数量为零',too_many:'商品过多，仅同步数量和摘要',
-  completed:'已同步',health:'健康已同步',products:'商品目录已同步',metrics:'到期指标已同步',denied:'部分数据暂无读取权限',
+  completed:'已同步',health:'健康已同步',products:'商品目录已同步',metrics:'本轮指标已同步',denied:'部分数据暂无读取权限',
   performance:'商品经营已同步',performancePartial:'商品经营指标有缺项',performanceFailed:'商品经营读取失败，等待重试'
 };
 const reason=error=>error.scopeChanged||[401,403,409].includes(error.status)?'changed':
@@ -42,10 +44,10 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
     const when=Math.max(now()+60000,at);
     if(!alarm || alarm.scheduledTime>when)await chrome.alarms.create(dueAlarm,{when});
   }
+  const recheck=(connection,version=generation)=>wakeAt(connection,version,now()+300000);
   async function retryOnDisconnect(connection,error,version=generation){
-    if(error instanceof TypeError||error.name==='TimeoutError'||error.status===408||error.status>=500)
-      await wakeAt(connection,version,now()+300000);
-    throw error;
+    if(reason(error)==='failed'&&(error instanceof TypeError||error.name==='TimeoutError'||error.status===408||error.status>=500))
+      await recheck(connection,version);
   }
   async function execute(connection,source,version,resumeMetrics){
     const key=operationsShopKey(source.shop);
@@ -81,10 +83,10 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
     await wakeAt(connection,version,prior?.nextSyncAt);
     const grant=await request(connection,'auto/start',{shop:bound.shop,...(metrics?{metricVersion:1,financeVersion:1,
       ...(performance&&!prior?.status?{performanceVersion:1}:{}),
-      ...(resumeMetrics?{resumeMetrics:true}:{})}:{})}).catch(error=>retryOnDisconnect(connection,error,version));
+      ...(resumeMetrics?{resumeMetrics:true}:{})}:{})});
     if(grant?.skipped){
       await wakeAt(connection,version,grant.nextSyncAt);
-      return status.length?status:[grant.skipped];
+      return [...status,grant.skipped];
     }
     const {autoId,healthEnabled,productEnabled,expiresAt}=grant??{};
     const performanceDue=performance&&!prior?.status&&grant?.performanceVersion===1&&grant.performanceEnabled===true;
@@ -116,7 +118,7 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
         }
       }
       if(due){
-        const outcome=await metrics.run(grant,snapshot);
+        const outcome=await metrics.run(grant,snapshot,status);
         status.push(outcome);
         if(outcome==='blocked'||outcome==='limited'){retry=outcome;return status;}
         if(outcome==='changed')return status;
@@ -149,16 +151,18 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
       // Release only the reservation issued to this operation, even on navigation.
       try{
         const end=await request(connection,'auto/finish',{key,autoId,...(retry&&grant.metricVersion===1?{retry}:{})});
-        await wakeAt(connection,version,end.nextSyncAt);
+        if(end.released===false)await recheck(connection,version);
+        else await wakeAt(connection,version,end.nextSyncAt);
       }catch{await wakeAt(connection,version,expiresAt);}
       await chrome.alarms.clear?.(recoveryAlarm);
     }
   }
-  function enqueue(connection,bound,version,resumeMetrics){
+  function enqueue(connection,bound,version,resumeMetrics,afterHealth){
     const scope=JSON.stringify([version,connection.credential,account(connection),bound.shop.bindingKey,operationsShopKey(bound.shop)]);
     const active=jobs.get(scope);
     if(active){
-      active.next={bound,resumeMetrics};
+      // A tab event must not erase a confirmed binding queued behind an old check.
+      active.next={bound,resumeMetrics:resumeMetrics||active.next?.resumeMetrics,afterHealth:afterHealth||active.next?.afterHealth};
       return active.promise;
     }
     const job={};
@@ -167,6 +171,8 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
         if(!error.scopeChanged||error.status)throw error;
         return ['changed'];
       });
+      if(job.next?.afterHealth&&version===generation&&result.includes('unbound'))
+        return execute(connection,job.next.bound,version,job.next.resumeMetrics);
       // A quick A → B → A can retire the first page before its read returns.
       // Only a stale page gets one follow-up, with a fresh grant and all checks.
       if(job.next&&version===generation&&result.includes('changed')&&bound.assertPage){
@@ -176,23 +182,27 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
         }
       }
       return result;
-    }).catch(error=>[reason(error)]).finally(()=>jobs.delete(scope));
+    }).catch(async error=>{
+      await retryOnDisconnect(connection,error,version).catch(()=>{});
+      return [reason(error)];
+    }).finally(()=>jobs.delete(scope));
     jobs.set(scope,job);
     tail=job.promise;
     return job.promise;
   }
 
-  async function scan(connection,{page,bound,alarm=false,resumeMetrics=false}={}){
+  async function scan(connection,{page,bound,alarm=false,resumeMetrics=false,afterHealth=false}={}){
     const version=generation;
     const report=message=>notice(connection,version,message);
-    const seen=new Set(), tasks=[], issues=[];
+    const seen=new Set(), tasks=[], names=[], issues=[];
     const add=source=>{
       const shop=source?.shop;
       if(!shop?.bindingKey||!shop.sellerId||!shop.region||!shop.origin){issues.push('page');return;}
       const key=JSON.stringify([shop.bindingKey,operationsShopKey(shop)]);
       if(seen.has(key))return;
       seen.add(key);
-      tasks.push(enqueue(connection,source,version,resumeMetrics));
+      names.push(shop.name ? shop.name+' · '+shop.region : shop.region);
+      tasks.push(afterHealth&&!source.documentId?['noDocument']:enqueue(connection,source,version,resumeMetrics,afterHealth));
     };
     try{
       await verify(connection,version);
@@ -200,13 +210,17 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
         await report(labels.permission);
         return {skipped:'permission'};
       }
+      if(afterHealth)await recheck(connection,version).catch(()=>{});
       if(bound)add(bound);
       else{
         const pages=page?[page]:await discoverSellers();
         for(const {sender,epoch} of pages){
           await verify(connection,version);
           try{add(await observeSeller(connection,sender,epoch));}
-          catch(error){issues.push(merchantPause(error)||'page');}
+          catch(error){
+            await retryOnDisconnect(connection,error,version);
+            issues.push(merchantPause(error)||'page');
+          }
         }
         if(alarm&&!pages.length){
           const cached=await cachedSeller(connection);
@@ -219,13 +233,14 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
       }
       await report('正在核对 '+tasks.length+' 家店的同步授权和进度');
       const results=await Promise.all(tasks);
-      const states=[...new Set([...results.flat(),...issues].map(key=>Object.hasOwn(labels,key)?labels[key]:labels.failed))];
-      await report('最近检查 '+tasks.length+' 家店 · '+states.join(' · '));
+      const label=key=>Object.hasOwn(labels,key)?labels[key]:labels.failed;
+      const states=results.map((keys,i)=>names[i]+' · '+[...new Set(keys.map(label))].join(' · '));
+      await report('最近检查 '+tasks.length+' 家店 · '+[...states,...new Set(issues.map(label))].join('。'));
       return {checked:tasks.length};
     }catch(error){
       await report(labels[reason(error)]).catch(()=>{});
       return {skipped:reason(error)};
     }
   }
-  return {scan,retryOnDisconnect,cancel(){generation++;}};
+  return {scan,recheck,retryOnDisconnect,cancel(){generation++;}};
 }
