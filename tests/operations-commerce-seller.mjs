@@ -73,10 +73,24 @@ export function merchantResponse(site, url, method, body) {
 
 // Runs inside the copied extension, including after a worker restart. Forward
 // only the expected synthetic calls. Never forward a live cookie or header.
-export function installCommerceTransport({origin, hosts}) {
+export function installCommerceTransport({origin, hosts, legacy}) {
   const local = self.fetch.bind(self);
   self.fetch = (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input.url || input);
+    // Simulate a pre-scheduler service only for the legacy first-page regression.
+    if (legacy && url.origin === origin) {
+      if (url.pathname === '/api/v1/device/summary/start') {
+        const {autoSyncVersion,metricVersion,...body}=JSON.parse(init.body);
+        return local(input,{...init,body:JSON.stringify(body)});
+      }
+      if (['/api/v1/device/login','/api/v1/device/health'].includes(url.pathname)) {
+        return local(input,init).then(async response=>{
+          if (!response.ok) return response;
+          const {autoSyncVersion,...reply}=await response.json();
+          return Response.json(reply);
+        });
+      }
+    }
     if (url.protocol === 'chrome-extension:' || url.origin === origin) return local(input, init);
     const region = hosts[url.origin];
     if (!region) throw Error('Isolated merchant fixture only');

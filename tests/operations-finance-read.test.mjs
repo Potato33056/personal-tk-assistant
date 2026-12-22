@@ -96,7 +96,9 @@ test('independent statement and payout retries make disjoint queries and omit un
   assert.deepEqual(paths(payments.calls),['common/get','payment/list']);
   for (const part of ['statement','payouts']) {
     const retry = run('funds', path => path.includes('/pay/') ? new Error('offline') : undefined, independent,[part]);
-    await assert.rejects(retry.result,/offline/);
+    if (part === 'statement') assert.deepEqual((await retry.result).funds,
+      {statement_error:'failed',statement_issue:'settled_request'});
+    else await assert.rejects(retry.result,/offline/);
     assert.equal(retry.calls.length,2);
   }
   for (const parts of [[],['deposit'],['payouts','payouts'],'statement',null]) {
@@ -149,20 +151,89 @@ test('merchant 403 belongs to its own finance item, including two failed items w
   assert.equal(statement.funds.payouts.length,1);
   for (const part of ['payouts','statement']) {
     const value = await run('funds',path=>path.includes('/pay/') ? denied : undefined,independent,[part]).result;
-    assert.deepEqual(value.funds,{[part+'_error']:'denied'});
+    assert.deepEqual(value.funds,part==='statement' ? {statement_error:'denied',statement_issue:'settled_denied'} :
+      {payouts_error:'denied'});
   }
-  for (const [a,b] of [['denied','failed'],['failed','denied'],['denied','denied']]) {
+  for (const [a,b] of [['denied','failed'],['failed','denied'],['denied','denied'],['failed','failed']]) {
     const value = await run('funds',path=>{
       if (path.includes('/pay/')) return (path.includes('/statement/') ? a : b)==='denied' ? denied : new Error('offline');
     },independent).result;
-    assert.deepEqual(value.funds,{statement_error:a,payouts_error:b});
+    assert.deepEqual(value.funds,{statement_error:a,statement_issue:a==='denied'?'settled_denied':'settled_request',payouts_error:b});
   }
   await assert.rejects(run('funds',path=>{
     if (path.includes('/statement/')) return denied;
     if (path.endsWith('payment/list')) return {statusCode:429};
-  },independent).result,{rateLimited:true,partialValue:{funds:{statement_error:'denied',payouts_error:'limited'}}});
+  },independent).result,{rateLimited:true,partialValue:{funds:{
+    statement_error:'denied',statement_issue:'settled_denied',payouts_error:'limited'}}});
   await assert.rejects(run('deposit',path=>path.endsWith('account/get') ? denied : undefined,independent).result,
     {merchantDenied:true,merchantStatus:403});
+});
+
+test('TH statements accept flat and nested unsettled money without inferring the payout currency',async()=>{
+  for (const stat of [money('0','THB'),{amount:money('0','THB')},{amount:money('0','THB'),currency:'THB'}]) {
+    const {funds}=await run('funds',(path,q)=>{
+      if (path.endsWith('statement/order/list')) return {sum_settlement_amount:money(q.get('tradeType')==='1'?'18':'-1','THB')};
+      if (path.endsWith('list/detail')) return {sum_payable_amount:money('10','THB')};
+      if (path.endsWith('stat/info')) return {to_settle_amount_stat:stat};
+    },independent).result;
+    assert.deepEqual(funds.statement,{currency:'THB',settled_amount:'18.0000',adjustment_amount:'-1.0000',
+      paid_amount:'10.0000',unsettled_amount:'0.0000'});
+    assert.equal(funds.statement_issue,undefined);
+    assert.equal(funds.payouts[0].currency,'CNY');
+  }
+});
+
+test('each statement source has a redacted failure code on initial read and statement-only retry',async()=>{
+  for (const [part,match] of [
+    ['settled',(_,q)=>q.get('tradeType')==='1'],['adjustment',(_,q)=>q.get('tradeType')==='2'],
+    ['paid',path=>path.endsWith('list/detail')],['unsettled',path=>path.endsWith('stat/info')]
+  ]) {
+    for (const [result,reason,code] of [[{},'missing','incomplete'],[new Error('private'),'request','failed']]) {
+      const fixture=(path,q)=>match(path,q)?result:undefined;
+      const read=await run('funds',fixture,independent).result;
+      const retry=await run('funds',fixture,independent,['statement']).result;
+      assert.deepEqual(retry.funds,{statement_issue:part+'_'+reason,statement_error:code});
+      assert.equal(read.funds.statement,undefined);
+      assert.equal(read.funds.statement_issue,retry.funds.statement_issue);
+      assert.equal(read.funds.payouts.length,1);
+      assert.doesNotMatch(JSON.stringify(read),/private/);
+    }
+  }
+});
+
+test('ambiguous or malformed stat money cannot replace the four-part snapshot',async()=>{
+  for (const [stat,reason] of [
+    ['123','format'],[money('1,2'),'format'],[money('0.00001'),'format'],[money('0','THB'),'currency_mismatch'],
+    [{amount:'0'},'currency_missing'],[money('0','usd'),'currency_invalid'],
+    [{amount:money('1'),currency:'THB'},'currency_mismatch'],[{amount:{amount:'0'},currency:'USD'},'currency_missing']
+  ]) {
+    const {funds}=await run('funds',path=>path.endsWith('stat/info')?{to_settle_amount_stat:stat}:undefined,
+      independent,['statement']).result;
+    assert.deepEqual(funds,{statement_error:'failed',statement_issue:'unsettled_'+reason});
+  }
+});
+
+test('a statement throttle stops traffic and only reports the failed part while the document still matches',async()=>{
+  const fixture=(_,q)=>q.get('tradeType')==='2'?{statusCode:429}:undefined;
+  for (const parts of [['statement'],['statement','payouts']]) {
+    const attempt=run('funds',fixture,independent,parts);
+    await assert.rejects(attempt.result,{rateLimited:true,partialValue:{funds:{
+      statement_error:'limited',statement_issue:'adjustment_limited',...(parts.length===2?{payouts_error:'skipped'}:{})
+    }}});
+    assert.deepEqual(paths(attempt.calls),['common/get','order/list','order/list']);
+  }
+  let switched=false;
+  const attempt=run('funds',(path,q)=>{
+    const result=fixture(path,q);
+    if(result) switched=true;
+    return result;
+  },{...independent,assertPage:()=>{if(switched)throw Object.assign(new Error('changed'),{scopeChanged:true});}});
+  await assert.rejects(attempt.result,error=>error.scopeChanged && !error.partialValue);
+  for (const stop of [{statusCode:401},Object.assign(new Error('verify'),{manualVerification:true})]) {
+    const blocked=run('funds',path=>path.endsWith('list/detail')?stop:undefined,independent);
+    await assert.rejects(blocked.result,error=>(error.merchantStatus===401 || error.manualVerification) && !error.partialValue);
+    assert.deepEqual(paths(blocked.calls),['common/get','order/list','order/list','list/detail']);
+  }
 });
 
 test('the serialized passport reader flags business throttling without returning page text or subject', async t=>{

@@ -420,6 +420,31 @@ test('103/129/146 first failure and a missing read never claim that older money 
   assert.match(render(query('deposits',{},[old],false)),/读取失败，沿用上次/);
 });
 
+test('funds identify the failed statement step without treating a missing balance as zero',()=>{
+  const funds={payouts_since:months(now).lastMonth,payouts:[{paid_at:now-1,amount:'32.4500',currency:'CNY'}]};
+  const entry={observedAt:now,value:{funds}};
+  const scope=()=>query('funds',{},[{key:'x',name:'模拟泰国店',region:'TH',summary:{funds:entry}}],false);
+  for(const [issue,error,text] of [
+    ['settled_request','failed','已结算金额读取失败'],['adjustment_missing','incomplete','调整金额未返回'],
+    ['paid_format','failed','已付款金额格式异常'],['unsettled_currency_missing','failed','未结算金额缺少币种'],
+    ['settled_currency_invalid','failed','已结算币种格式异常'],['paid_currency_mismatch','failed','已付款币种与其他项不一致'],
+    ['adjustment_limited','limited','调整金额读取受平台限流'],['paid_denied','denied','已付款金额无读取权限']
+  ]){
+    Object.assign(funds,{statement_error:error,statement_issue:issue});
+    const view=scope(),html=render(view);
+    assert.ok(html.includes(text),text);
+    assert.equal(view.visible[0].transit,null);
+    assert.match(html,/32\.45 人民币/);
+    assert.doesNotMatch(html,/摘要未读全|沿用上次摘要/);
+  }
+  Object.assign(funds,{statement_error:'failed',statement_issue:'paid_request',
+    statement:{currency:'THB',settled_amount:'4',adjustment_amount:'0',paid_amount:'2',unsettled_amount:'1'}});
+  assert.equal(scope().visible[0].transit,30000n);
+  assert.match(render(scope()),/已付款金额读取失败，沿用上次摘要/);
+  funds.statement_issue='untrusted_debug_message';
+  assert.doesNotMatch(render(scope()),/untrusted_debug_message/);
+});
+
 test('146–149 a payment-only result retains its time and never claims that the entire site is unsynced',()=>{
   const entry={observedAt:now,value:{funds:{statement_error:'failed',payouts_since:months(now).lastMonth,
     payouts:[{paid_at:now-1,amount:'10.0000',currency:'CNY'}]}}};

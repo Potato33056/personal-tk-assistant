@@ -236,8 +236,8 @@ async function finishMetric(tx,input,deviceDigest,now,fixtureMode){
   const next=mergeShopSummary(previous,group,effective,onlyErrors?undefined:value);
   if(!next)return {saved:false};
   if(onlyErrors){
-    const funds={...previous?.value?.funds,...value.funds};
-    next.value={funds};
+    // Use the same diagnostic replacement rules without advancing either successful read.
+    next.value=mergeFinance(previous,group,effective,value).value;
     if(parts.length===1&&previous?.observedAt)delete next.failedAt;
     if(previous?.observedAt&&!isDeepStrictEqual(previous.value,next.value))
       next.readRevision=(previous.readRevision??0)+1;

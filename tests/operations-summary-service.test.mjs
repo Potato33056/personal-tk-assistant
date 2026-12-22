@@ -5,6 +5,7 @@ import test from 'node:test';
 import {operationsShopKey} from '../src/operations-model.js';
 import {syncDueShopMetrics} from '../src/operations-summary-sync.js';
 import {cleanShopSummary, mergeShopSummary} from '../operations-service/shop-summary.mjs';
+import {publicShopSummary} from '../operations-service/finance-summary.mjs';
 import {storeLabels} from '../operations-service/web-metrics.js';
 
 const stamp = Date.UTC(2026, 11, 15);
@@ -314,6 +315,30 @@ const cash = {funds:{...groups.funds.funds, payouts:[pay]}};
 const deposit = {deposit_balance:'9.0000',deposit_currency:'USD', deposit_account:{opened:true,currency:'USD',sale_type:1},
   deposit_flows:[{flow_id:'fl-1',currency:'USD',quote_amount:'-90.0000',flow_type:4,status:'成功',create_time:stamp}],
   deposit_refunds:[{refund_id:'rf-1',currency:'USD',amount:'90.0000',create_time:stamp}]};
+
+test('funds accept and expose only canonical statement diagnostics tied to their matching failure',()=>{
+  const checked=funds=>cleanShopSummary('funds',{funds},false,true);
+  const overview=funds=>publicShopSummary({funds:{failedAt:stamp,value:{funds}}},true).funds.value.funds;
+  for(const part of ['settled','adjustment','paid','unsettled']){
+    for(const [reason,statement_error] of Object.entries({request:'failed',missing:'incomplete',format:'failed',
+      currency_missing:'failed',currency_invalid:'failed',currency_mismatch:'failed',denied:'denied',limited:'limited'})){
+      const fields={statement_error,statement_issue:part+'_'+reason};
+      assert.deepEqual(checked({...fields,raw:'private'}),{funds:fields});
+      assert.deepEqual(overview(fields),fields);
+    }
+  }
+  for(const fields of [
+    {statement_issue:'paid_request'}, {statement_issue:'paid_request',statement_error:'limited'},
+    {statement_issue:'paid_missing',statement_error:'failed'},
+    {statement_issue:'paid_format',statement_error:'skipped'},
+    ...['other_request','paid_private','paid_denied\n',null,['paid_denied'],{raw:'private'}].map(statement_issue=>
+      ({statement_issue,statement_error:'denied'}))
+  ]){
+    assert.throws(()=>checked({...fields,payouts:[],payouts_since:stamp}),{status:400});
+    assert.equal(overview(fields).statement_issue,undefined);
+  }
+  assert.throws(()=>checked({statement:cash.funds.statement,statement_issue:'settled_request',statement_error:'failed'}),{status:400});
+});
 
 test('130–146: capped, empty, failed and stale subgroups retain distinct timestamps and currency boundaries',()=>{
   const first=mergeShopSummary(null,'deposit',stamp,{...deposit,flows_capped:true});

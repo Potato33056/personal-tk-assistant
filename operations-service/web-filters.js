@@ -251,7 +251,7 @@ export function shelfConfirmed(target, overview) {
     binding.siteKeys.every(key => fresh.siteKeys.includes(key));
 }
 
-export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
+export function websiteScope(shops, input, now = Date.now(), {demo=false,quotes}={}) {
   const view = {...input, shop:shopKey(shops,input.shop)};
   // Public store links carry a seller ID. Only a unique match is a shortcut.
   // The picker uses a site key and must keep the user's current filters.
@@ -266,7 +266,10 @@ export function websiteScope(shops, input, now = Date.now(), {demo=false}={}) {
     contains(term,[shop.name,shop.remark,officialName(shop),shopCode(shop),shop.shopCode,shop.sellerId,shop.region,regionName(shop)]);
   if (['deposits','funds'].includes(view.page)) {
     const sites=view.page==='deposits' && (view.region||term||view.status)?shops.filter(matchesStore):shops;
-    return demo ? demoFinanceScope(sites,view,now) : financeScope(sites,view,now);
+    if(demo)return demoFinanceScope(sites,view,now);
+    const scope=financeScope(sites,view,now,quotes?.rates);
+    if(quotes)scope.quotes=quotes;
+    return scope;
   }
   const active=shops.filter(shop=>!shop.shelved);
   const byHistory=view.tag==='limit_records' || (view.tag==='order_limited' && !hasOperatingLabels(view.shelved?shops:active));

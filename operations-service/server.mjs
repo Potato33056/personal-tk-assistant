@@ -13,6 +13,7 @@ import {reserveAuto,releaseAuto,liveAuto,readReceipt} from './auto-sync.mjs';
 import {operationsEscape} from '../src/operations-ui.js';
 import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
+import {fxQuotes} from './fxapi.mjs';
 import {changeDepositMarker, depositMarker, financeDetails, markerSchema, publicShopSummary} from './finance-summary.mjs';
 import {publishingProfiles,savePublishingLabels,seedPublishing,changePublishingConnection,sampleAuthors} from './publishing-samples.mjs';
 import {receiveSample} from './publishing-media.mjs';
@@ -382,7 +383,7 @@ async function csvBindings(db,page,params,digest,at) {
   return JSON.stringify(rows);
 }
 
-export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples, selectionSamples = false, selectionEmbed = false, csvSample, sampleSheetKeys, previewCatalog,ownerData,readKeyFile}) {
+export async function createOperationsService({db, webOrigin, username, password, now = Date.now, fixtureMode = false, tls, requireOwner = false, pluginSite, publishSamples = false, adsSamples = false, penaltySamples, selectionSamples = false, selectionEmbed = false, csvSample, sampleSheetKeys, previewCatalog,ownerData,readKeyFile,referenceRates}) {
   await db.exec(schema);
   await db.exec('ALTER TABLE operations_bindings ADD COLUMN IF NOT EXISTS removal_proof text');
   const localMarkers=fixtureMode&&['127.0.0.1','localhost','[::1]'].includes(new URL(webOrigin).hostname);
@@ -680,11 +681,18 @@ export async function createOperationsService({db, webOrigin, username, password
         if (pathname === '/api/v1/device/health') {
           return await replyRead({healthEnabled:(await findOwner()).health_enabled,autoSyncVersion:1});
         }
+        if(pathname==='/api/v1/finance/rates'&&referenceRates&&!fixtureMode) {
+          const params=new URL(req.url,webOrigin).searchParams;
+          const codes=params.get('currencies');
+          if(params.size!==1||!codes||!/^[A-Z]{3}(?:,[A-Z]{3})*$/.test(codes))throw fail(400,'请核对币种。');
+          return await replyRead(referenceRates(codes.split(',')));
+        }
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
           const result=await overview(db, fixtureMode, !deviceRoute, now(),ownerMarkers&&!deviceRoute,evidenceSource);
           if(localPublishing&&!deviceRoute)result.publishingSample=true;
           if(localCsv&&!deviceRoute&&result.bindings?.length)result.csvSample=true;
           if(!fixtureMode&&!deviceRoute&&result.shops.length){
+            if(referenceRates)result.referenceRates=true;
             // Export the visible reading. An unrelated data update does not
             // invalidate it, but a new login or changed membership does.
             result.ownerExport=hash(JSON.stringify(['owner-export',hash(cookie),
@@ -1222,6 +1230,7 @@ async function startFromEnvironment(env) {
   let server;
   try {
     server = await createOperationsService({db, webOrigin: origin.origin, tls, requireOwner: true,
+      referenceRates:fxQuotes(),
       username: env.XINGGUI_OPERATIONS_USERNAME, password: env.XINGGUI_OPERATIONS_PASSWORD,
       pluginSite: env.XINGGUI_OPERATIONS_PLUGIN_SITE,
       ownerData:await loadOwnerData(env.XINGGUI_OPERATIONS_OWNER_DATA),

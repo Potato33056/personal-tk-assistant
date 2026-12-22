@@ -132,18 +132,29 @@ export async function readDeposit({request, passport, seller, region, elapsed, p
 async function readStatement(request, sellerId) {
   const base = {seller_id:sellerId, statement_version:'0'};
   const list = {...base, pagination_type:'1', need_total_amount:'true', from:'0', size:'1'};
-  const order = tradeType => request(pay + 'statement/order/list', {
+  async function read(part, path, params) {
+    try {
+      return await request(pay + 'statement/' + path, params);
+    } catch (error) {
+      if (interrupted(error)) throw error;
+      const reason = denied(error) ? 'denied' : error.rateLimited ? 'limited' : error.incomplete ? 'missing' : 'request';
+      throw Object.assign(error, {statementIssue:part+'_'+reason});
+    }
+  }
+  const order = (part, tradeType) => read(part, 'order/list', {
     ...list, tradeType, terminal_type:'1', page_type:'6', settlement_status:'2', no_need_sku_record:'false'
   });
-  const settled = await order('1');
-  const adjustment = await order('2');
-  const paid = await request(pay + 'statement/list/detail', {...list, payment_status:'20', page_type:'5'});
-  const {to_settle_amount_stat:stat} = await request(pay + 'statement/stat/info', {...base, amount_stat_type:'1'});
-  const statement = statementAmounts({settled:settled.sum_settlement_amount, adjustment:adjustment.sum_settlement_amount,
-    paid:paid.sum_payable_amount, unsettled:stat && typeof stat === 'object' ? stat.amount : stat});
+  const settled = await order('settled','1');
+  const adjustment = await order('adjustment','2');
+  const paid = await read('paid','list/detail', {...list, payment_status:'20', page_type:'5'});
+  const stat = await read('unsettled','stat/info', {...base, amount_stat_type:'1'});
+  const values = {settled:settled.sum_settlement_amount, adjustment:adjustment.sum_settlement_amount,
+    paid:paid.sum_payable_amount, unsettled:stat.to_settle_amount_stat};
+  const statement = statementAmounts(values);
   // Version 1 stores a statement as a single dated value. A partial set
   // must not refresh the clock or mix old and new amounts in one estimate.
-  if (Object.values(statement).includes(null)) incomplete();
+  const missing = Object.keys(values).find(part => statement[part+'_amount'] === null);
+  if (missing) throw Object.assign(new Error('资金金额未返回。'), {incomplete:true, statementIssue:missing+'_missing'});
   return statement;
 }
 
@@ -187,17 +198,24 @@ export async function readFunds({request, sellerId, now = Date.now, elapsed, pay
     try {
       funds.statement = await readStatement(request, sellerId);
     } catch (error) {
-      if (interrupted(error) || error.rateLimited || (!payouts && !denied(error))) throw error;
+      if (interrupted(error)) throw error;
       problem = error;
       funds.statement_error = failureCode(error);
+      funds.statement_issue = error.statementIssue;
+      if (error.rateLimited) {
+        if (!parts) throw error;
+        if (payouts) funds.payouts_error = 'skipped';
+        throw Object.assign(error, {partialValue:{funds}});
+      }
     }
   }
   if (!payouts) return {funds};
   try {
     Object.assign(funds, await readPayouts(request, now, elapsed,payoutRateChars));
   } catch (error) {
-    // A statement refusal belongs to that endpoint even when payouts also fail.
-    const retain = funds.statement || funds.statement_error === 'denied';
+    // Independent reads can retain both errors even without a successful part.
+    // The legacy paired route still needs one confirmed value.
+    const retain = funds.statement || (parts && funds.statement_error);
     if (parts && retain && stopped(error)) {
       funds.payouts_error = failureCode(error);
       throw Object.assign(error, {partialValue:{funds}});

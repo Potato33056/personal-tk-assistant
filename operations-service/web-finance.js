@@ -6,7 +6,7 @@ import {shopPicker} from './web-shop-picker.js';
 import {csvButton} from './web-csv.js';
 import {icon} from './web-shell.js';
 import {currencyName, denomination, money, compareNumber, units, depositRow, currencyGroups, markRequest, stateLabel, financeSyncInfo} from './web-money.js';
-import {financeReadRef, flowType, flowStatus, paymentLabel, sameFinanceRead, withdrawalSucceeded} from './web-finance-status.js';
+import {financeReadRef, flowType, flowStatus, paymentLabel, sameFinanceRead, statementNotice, withdrawalSucceeded} from './web-finance-status.js';
 
 const date = n=>n ? when(n) : '—';
 const syncGuide = '请登录星轨插件，打开已绑定且在用的店铺后台并保持登录。插件会按权限定期同步经营数据、保证金和回款。';
@@ -61,10 +61,29 @@ function card(symbol,label,value,caption,tip='',tone='info') {
   return tip ? `<button ${attrs} type="button" data-money-tip="${e(tip)}">${text}</button>` :
     `<div ${attrs}>${text}</div>`;
 }
-function rateHint(code,rates) {
+const quoteText=value=>Number(value).toLocaleString('en-US',{maximumSignificantDigits:8,useGrouping:false});
+function rateHint(code,rates,quotes) {
   const rate=Number(rates[code]);
   const precision=rate>=1?2:rate>=0.01?4:6;
-  return '1 '+currencyName(code)+' ≈ '+rate.toFixed(precision)+' 元';
+  return '1 '+currencyName(code)+' ≈ '+(quotes?quoteText(rate):rate.toFixed(precision))+' 元';
+}
+export function quoteCurrencies(scope) {
+  const codes=Object.values(scope.valuationByCard).flatMap(item=>[...item.used,...item.missing]);
+  return [...new Set(codes)].filter(code=>/^[A-Z]{3}$/.test(code)&&code!=='CNY').sort();
+}
+
+function referenceNote(scope) {
+  const {quotes}=scope;
+  if(!quotes)return '';
+  const codes=quoteCurrencies(scope);
+  if(!codes.length)return '';
+  const lines=codes.filter(code=>quotes.rates?.[code]).map(code=>{
+    const time=date(quotes.fetchedAt?.[code]);
+    return '1 '+code+' ≈ '+quoteText(quotes.rates[code])+' 元（行情时间 '+time+(quotes.stale?.includes(code)?'，沿用上次报价':'')+'）';
+  });
+  if(scope.loadingRates&&!lines.length)return '正在读取 fxapi.app 参考汇率…';
+  if(!lines.length)return 'fxapi.app 暂无可用参考汇率，保留原币金额。';
+  return 'fxapi.app 参考汇率（北京时间） '+lines.join('，')+'。仅用于人民币估值，实际到账请核对收款账户。';
 }
 function excluded({missing}) {
   return missing.length ? missing.map(currencyName).join('、')+' 没有汇率，未计入人民币合计' : '';
@@ -72,7 +91,7 @@ function excluded({missing}) {
 function overview(scope) {
   const {deposit,summary:s,period:p,base,rates,valuationByCard:values} = scope;
   const missing = excluded(values.estimate);
-  const fx = values.estimate.used.map(code=>rateHint(code,rates));
+  const fx = values.estimate.used.map(code=>rateHint(code,rates,scope.quotes));
   const hasPayouts = !deposit && base.some(r=>Array.isArray(r.entry?.value?.funds?.payouts));
   const failed = base.some(r=>r.entry?.failedAt && !r.entry.observedAt);
   const empty = hasPayouts?'暂无可用的在途摘要':failed?'读取失败，暂无可用记录':'暂无同步数据';
@@ -86,7 +105,7 @@ function overview(scope) {
     const codes=reference.length?[...new Set([...reference,...details.used])]:details.used;
     const rateNote=codes.length ? (scope.demoRates?'仅按演示汇率估算':'按币种折算')+'，实际金额以 TikTok 结算为准。' :
       '缺少估算汇率时保留原币金额。单笔回款汇率仅适用于该笔回款。';
-    return [rule,rateNote,...codes.map(code=>rateHint(code,rates)),excluded(details)].filter(Boolean).join('\n');
+    return [rule,rateNote,...codes.map(code=>rateHint(code,rates,scope.quotes)),excluded(details)].filter(Boolean).join('\n');
   };
   const payoutTip=key=>explain(key,'按北京时间自然月统计，只计入平台记录的付款成功金额。银行到账请核对收款账户。');
   const unknownStatus = base.filter(r=>![2,3].includes(r.status)).length;
@@ -117,10 +136,13 @@ function overview(scope) {
     card('paid',p.current,yuan(s.current),paymentNote('current',s.paymentCoverage),payoutTip('current'),s.current>0n?'good':'neutral') +
     card('month',p.previous,yuan(s.previous),paymentNote('previous',s.previousPaymentCoverage),payoutTip('previous')) + closedCard;
   const messages = [];
+  const referenceInfo=referenceNote(scope);
+  if(referenceInfo)messages.push(referenceInfo);
   const incomplete = base.filter(r=>r.synced && (deposit ? r.account?.opened && r.balance==null : r.transit==null)).length;
   if(incomplete) messages.push(`${incomplete} 家金额或币种待核对，相关币种不计入合计。`);
   if(deposit && missing) messages.push('金额优先按人民币估值排序。缺少汇率的店铺按表中原币数值排列。');
-  if (!deposit) messages.push(title+'。'+caption+'。');
+  if (!deposit) messages.push(title+'。'+(referenceInfo&&fx.length&&!missing?'':caption+'。'));
+  if(!deposit && s.known<s.count && s.known)messages.push((s.count-s.known)+' 家店铺缺少摘要，未计入在途合计。');
   if (!deposit && (scope.view.sort==='current' ? base.some(r=>r.current.count && r.currentSum==null) : missing))
     messages.push('无法折算的金额仅在同币种内排序，金额不明或多币种无法合计的店铺列在最后。');
   if (base.some(r=>r.entry?.observedAt && (r.entry.failedAt || r.entry.fieldObservedAt))) messages.push('部分记录沿用上次结果，请核对各项同步时间。');
@@ -240,7 +262,9 @@ function transitCell(row) {
   const amount=key=>unit(units(statement[key+'_amount']),currency);
   const detail=[`已结算 ${amount('settled')}`,`调整 ${amount('adjustment')}`,`减去已付款 ${amount('paid')}`,
     `未结算 ${amount('unsettled')}`,`同步于 ${date(synced)}（北京时间）`];
-  if(entry.value.funds.statement_error==='denied')detail.push('本次无读取权限，沿用上次摘要。');
+  const issue=statementNotice(entry.value.funds);
+  if(issue)detail.push(issue+'，沿用上次摘要。');
+  else if(entry.value.funds.statement_error==='denied')detail.push('本次无读取权限，沿用上次摘要。');
   else if(entry.failedAt || entry.value.funds.statement_error)detail.push('本次未读全，沿用上次摘要。');
   const converted=estimate!=null && currency!=='CNY'?note('≈ '+yuan(estimate)):'';
   return `<button type="button" data-money-tip="${e(detail.join('\n'))}"
@@ -421,6 +445,7 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
     return;
   }
   target.setAttribute('aria-live','polite');
+  target.setAttribute('aria-busy','true');
   target.textContent='正在读取明细…';
   try {
     const data = demo ? {key,group,entry} : await request('finance/details',{key,group,...financeReadRef(entry)});
@@ -452,5 +477,5 @@ export async function financeAction(host,scope,button,{request,openDialog,demo,e
     if (error.status===401) return expire();
     if (!target.isConnected) return;
     target.textContent=error.message || '未取得明细，请刷新后重试。';
-  }
+  } finally {target.removeAttribute('aria-busy');}
 }

@@ -4,7 +4,7 @@ import {nextOverviewChange,overview} from './web-overview.js';
 import {downloadCsv} from './web-csv.js';
 import {mountRowSelection} from './web-export.js';
 import {confirmShelf, editShopRemark, handleDetails, openDialog} from './web-details.js';
-import {financeAction} from './web-finance.js';
+import {financeAction,quoteCurrencies} from './web-finance.js';
 import {markConfirmed,markRequest} from './web-money.js';
 import {demoShops} from './web-demo.js';
 import {demoCatalog} from './web-product-demo.js';
@@ -36,6 +36,7 @@ const pluginButton = pluginLogin.querySelector('[data-action="plugin-login"]');
 const pluginSite = document.querySelector('meta[name="xinggui-plugin-site"]')?.content;
 const pluginStatus = document.querySelector('#plugin-login-status');
 let data, scope, examples, busy = false;
+let quoteTimer;
 let overviewTimer;
 let storeDetails=false;
 let healthMore;
@@ -122,6 +123,7 @@ async function request(route, input, sampleAdRevision) {
       options.signal = AbortSignal.timeout(15_000);
     if(Number.isSafeInteger(sampleAdRevision)&&route.startsWith('advertising/')&&options.headers)
       options.headers['x-xinggui-sample-revision']=String(sampleAdRevision);
+    if(route.startsWith('finance/rates?'))options.signal=AbortSignal.timeout(45_000);
     result = await fetch('/api/v1/' + route, options);
     value = await result.json();
   } catch {
@@ -132,6 +134,7 @@ async function request(route, input, sampleAdRevision) {
 }
 
 function signedOut(message = '', explicit = true) {
+  clearTimeout(quoteTimer);
   csvDownload?.abort();
   navigationSession++;
   if (data && !data.guest) history.replaceState(null,'',pathFor(scope.view.page));
@@ -224,6 +227,97 @@ function scheduleOverview(current) {
   },Math.min(2147483647,Math.max(1,at-Date.now())));
 }
 
+const quoteRefresh=5*60_000, quoteLifetime=15*60_000;
+function expireQuotes(quotes) {
+  if(!quotes)return false;
+  let changed=false;
+  for(const code of Object.keys(quotes.rates)) {
+    const age=Date.now()-quotes.fetchedAt[code];
+    if(age>=0&&age<quoteLifetime) {
+      if(age>=quoteRefresh&&!quotes.stale.includes(code)) {
+        quotes.stale.push(code);
+        changed=true;
+      }
+      continue;
+    }
+    delete quotes.rates[code];
+    delete quotes.fetchedAt[code];
+    changed=true;
+  }
+  return changed;
+}
+
+// Keep the first paint independent of the public site. A late response
+// belongs only to the same signed-in overview and the same currency set.
+function scheduleQuotes(snapshot,current) {
+  clearTimeout(quoteTimer);
+  if(!snapshot.referenceRates||snapshot.guest||!current.valuationByCard)return;
+  const key=quoteCurrencies(current).join(',');
+  if(!key)return;
+  const quotes=snapshot.quotes??={rates:{},fetchedAt:{},stale:[]};
+  current.quotes=quotes;
+  const active=()=>data===snapshot&&scope===current;
+  async function refresh() {
+    if(!active())return;
+    if(document.hidden)return;
+    if(expireQuotes(quotes))return repaint();
+    const now=Date.now();
+    if(quotes.key===key&&quotes.next>now) {
+      quoteTimer=setTimeout(refresh,Math.max(1,Math.min(nextChange,quotes.next)-now));
+      return;
+    }
+    if(Number.isFinite(nextChange))quoteTimer=setTimeout(refresh,Math.max(1,nextChange-now));
+    if(!quotes.pending||quotes.key!==key) {
+      if(quotes.key!==key)quotes.next=0;
+      quotes.key=key;
+      quotes.pending=request('finance/rates?currencies='+key);
+    }
+    const pending=quotes.pending;
+    let result;
+    try { result=await pending; }
+    catch(error) {
+      if(!active())return;
+      if(error.status===401)return signedOut('网页登录已失效，请重新登录。');
+      result={rates:{},fetchedAt:{},stale:[]};
+      for(const code of key.split(','))if(quotes.rates[code]){
+        result.rates[code]=quotes.rates[code];
+        result.fetchedAt[code]=quotes.fetchedAt[code];
+        result.stale.push(code);
+      }
+    } finally {
+      if(quotes.pending===pending)quotes.pending=null;
+    }
+    if(!active()||quotes.key!==key)return;
+    Object.assign(quotes,result,{next:Date.now()+quoteRefresh});
+    function repaint() {
+      if(!active())return;
+      clearTimeout(quoteTimer);
+      if(busy||host.querySelector('dialog[open],.web-picker-dialog:popover-open,.money-payouts[aria-busy=true]')||
+        (current.total&&host.querySelector('[data-read-csv]:disabled'))) {
+        quoteTimer=setTimeout(repaint,1000);
+        return;
+      }
+      const positions=tablePositions();
+      const focused=document.activeElement?.closest('.money-stores')?-1:pageControls().indexOf(document.activeElement);
+      render('',()=>{
+        restoreTables(positions);
+        if(focused>=0)pageControls()[focused]?.focus({preventScroll:true});
+      });
+    }
+    repaint();
+  }
+  // An old source tick can expire before the next poll, even during a slow request.
+  const nextChange=Math.min(...Object.keys(quotes.rates).map(code=>
+    quotes.fetchedAt[code]+(quotes.stale.includes(code)?quoteLifetime:quoteRefresh)));
+  current.loadingRates=quotes.key!==key||!(quotes.next>Date.now());
+  void refresh();
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden||!data||!scope?.valuationByCard)return;
+  if(expireQuotes(data.quotes))render();
+  else scheduleQuotes(data,scope);
+});
+
 function render(catalogMessage = '', ready) {
   csvDownload?.abort();
   publishingState.disposePublishing?.();
@@ -254,8 +348,10 @@ function render(catalogMessage = '', ready) {
   const openPayouts=view.page==='funds' && scope?.view.page==='funds' &&
     scope.shops===shops && scope.overviewShops===data.shops ? scope.openPayouts : null;
   const chosen=scope?.shops===shops&&scope.view.page===view.page?scope.chosen:null;
-  scope = websiteScope(shops, view, now, {demo});
+  expireQuotes(data.quotes);
+  scope = websiteScope(shops, view, now, {demo,quotes:data.quotes});
   scope.healthEnabled=data.healthEnabled;
+  scheduleQuotes(data,scope);
   scheduleOverview(scope);
   if(!empty&&!data.guest&&data.ownerExport&&['deposits','funds','violations'].includes(view.page)){
     scope.ownerExport=data.ownerExport;

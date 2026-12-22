@@ -1,6 +1,6 @@
 import {operatingStatus} from './web-metrics.js';
 import {currentReading} from '../src/operations-model.js';
-import {financeReadRef, flowStatus, hasPaymentTime, sameFinanceRead, withdrawalType} from './web-finance-status.js';
+import {financeReadRef, flowStatus, hasPaymentTime, sameFinanceRead, statementNotice, withdrawalType} from './web-finance-status.js';
 
 // Money is a signed integer in 1/10000 of the original currency. Conversion is
 // optional. A payment's historical exchange rate never prices today's balance.
@@ -163,7 +163,9 @@ export function financeSyncInfo(row) {
     [data.funds,'statement_error','statement','摘要'],[data.funds,'payouts_error','payouts','回款']]) {
     // A successful retry can leave a different, healthy section on its own clock.
     const retained=observed[field] || (value?.[key] && value[field]!=null);
-    if(value?.[key]==='denied')notices.push(label+'无读取权限'+(retained?'，沿用上次':''));
+    const issue=field==='statement' && statementNotice(value);
+    if(issue)notices.push(issue+(retained?'，沿用上次摘要':''));
+    else if(value?.[key]==='denied')notices.push(label+'无读取权限'+(retained?'，沿用上次':''));
     else if(retained)(value?.[key]?notices:earlier).push(label+'沿用上次');
     else if(value?.[key])notices.push(label+(value[key]==='skipped'?'已跳过':'未读全'));
   }

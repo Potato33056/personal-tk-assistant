@@ -39,6 +39,8 @@ export async function checkCommercePartial({account,checkpoint,context,directory
   const next=(await read(us,groups,'full')).row.summary;
   assert.ok(first.deposit.failedAt&&!first.deposit.value);
   assert.equal(first.funds.value.funds.statement_error,'failed');
+  assert.equal(first.funds.value.funds.statement_issue,'settled_request');
+  assert.ok(!report.calls.some(call=>call.path==='device/auto/start'));
   assert.equal(first.funds.value.funds.statement,undefined);
   assert.equal(first.funds.value.funds.payouts[0].amount,th.payout+'00');
   assert.deepEqual(next.deposit.fieldObservedAt,{deposit_flows:old,deposit_refunds:old});
@@ -82,7 +84,8 @@ export async function checkCommercePartial({account,checkpoint,context,directory
   await count(selector,2);
   const received=await row(th).innerText();
   assert.ok(received.includes(th.payout+' 人民币'),received);
-  assert.match(received,/摘要未读全/);
+  assert.match(received,/已结算金额读取失败/);
+  assert.doesNotMatch(received,/摘要未读全/);
   assert.doesNotMatch(received,/未同步|沿用|45\.00/);
   assert.equal(await row(th).locator('time').getAttribute('title'),when(first.funds.observedAt));
   const clocks=await row(us).locator('time').evaluateAll(nodes=>nodes.map(n=>n.title));

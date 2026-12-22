@@ -7,6 +7,7 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {createOperationsService} from '../operations-service/server.mjs';
 import {chromium,testChromeExecutable} from './browser-runtime.mjs';
+import {openCommerceWebsite} from './operations-commerce-website.mjs';
 
 const extension=path.resolve(process.argv[2]||'src');
 const api='https://profiles.invalid',origin='https://seller-th.tiktok.com';
@@ -19,13 +20,18 @@ const {PGlite}=serviceRequire('@electric-sql/pglite');
 const db=new PGlite();
 let offset=0;
 const server=await createOperationsService({db,webOrigin:api,...account,now:()=>Date.now()+offset});
-function send(route,headers,input){
-  const req=Readable.from(input===undefined?[]:[Buffer.from(JSON.stringify(input))]);
-  Object.assign(req,{url:'/api/v1/device/'+route,method:input===undefined?'GET':'POST',headers});
+function dispatch(url,method,headers,body){
+  const req=Readable.from(body?[body]:[]);
+  Object.assign(req,{url,method,headers});
   return new Promise(resolve=>{
-    let status;
-    server.emit('request',req,{writeHead(code){status=code;},end(body){resolve({status,data:JSON.parse(body)});}});
+    let reply;
+    server.emit('request',req,{writeHead(status,headers){reply={status,headers};},end(body){resolve({...reply,body});}});
   });
+}
+async function send(route,headers,input){
+  const {status,body}=await dispatch('/api/v1/device/'+route,input===undefined?'GET':'POST',headers,
+    input===undefined?null:Buffer.from(JSON.stringify(input)));
+  return {status,data:JSON.parse(body)};
 }
 
 const errors=[],contexts=[],events=[],browsers=new Set();
@@ -50,10 +56,10 @@ function merchant(url,input){
     case '/api/v1/seller/governance_margin/account/get':return {opened:true,currency:'USD',available_balance:'$205.01',margin_payable_amount:'250',enough:false};
     case '/api/v1/seller/governance_margin/flow/list':return {count:0,records:[]};
     case '/api/v1/finance/acquiring/security_deposit_refund/order/list':return {total:0,records:[]};
-    case '/api/v1/pay/statement/order/list':return {sum_settlement_amount:{amount:url.searchParams.get('tradeType')==='1'?'100':'-5',currency:'USD'}};
-    case '/api/v1/pay/statement/list/detail':return {sum_payable_amount:{amount:'70',currency:'USD'}};
-    case '/api/v1/pay/statement/stat/info':return {to_settle_amount_stat:{amount:{amount:'20',currency:'USD'}}};
-    case '/api/v1/pay/payout/seller/payment/list':return {payment_records:[{payment_id:'9007199254740993333',
+    case '/api/v1/pay/statement/order/list':return {sum_settlement_amount:{amount:url.searchParams.get('tradeType')==='1'?'100':'-5',currency:'THB'}};
+    case '/api/v1/pay/statement/list/detail':return {sum_payable_amount:{amount:'70',currency:'THB'}};
+    case '/api/v1/pay/statement/stat/info':return count(url.pathname)===1?{}:{to_settle_amount_stat:{amount:'20',currency:'THB'}};
+    case '/api/v1/pay/payout/seller/payment/list':return {payment_records:[{payment_id:'9007199254740993333',payment_status:20,
       payment_start_time:Date.now()-60000,payment_success_time:Date.now(),payment_amount:{amount:'400.34',currency:'CNY'}}]};
     case '/api/v1/product/local/products/list':return {total_product_count:ids.length,page_size:2,
       products:ids.map((product_id,i)=>({product_id,product_name:'模拟商品'+i,total_available_stock:i,product_status:2,
@@ -103,9 +109,9 @@ async function profile(id){
       assert.equal(status,200,name+' HTTP '+status);
       if(name==='auto/start'){
         if(data.skipped==='busy')raced.resolve();
+        if(data.autoId)p.deadline=data.expiresAt;
         if(data.autoId&&!winner){
           winner=p;
-          p.deadline=data.expiresAt;
           await Promise.race([raced.promise,wait(12000,undefined,{ref:false})]);
           assert.ok(events.some(e=>e.id!==id&&e.skip==='busy'),'other profile must see the same reservation');
         }
@@ -185,12 +191,26 @@ try{
   const {rows:[site]}=await db.query('SELECT summary,metric_sync,auto_sync FROM operations_shops');
   assert.equal(site.summary.deposit.value.deposit_balance,'205.0100');
   assert.equal(site.summary.funds.value.funds.payouts[0].amount,'400.3400');
+  assert.equal(site.summary.funds.value.funds.statement_issue,'unsettled_missing');
+  assert.equal(site.summary.funds.value.funds.statement,undefined);
   assert.equal(site.summary.count.value.count,2);
   assert.ok(site.metric_sync.performance.sequence);
   assert.ok(site.auto_sync.expiresAt>Date.now());
   const {rows}=await db.query('SELECT product_id,performance FROM operations_products WHERE NOT removed ORDER BY product_id');
   assert.deepEqual(rows.map(row=>row.product_id),ids);
   assert.deepEqual(rows.map(row=>row.performance.stats.pv),[0,1]);
+  // Open the same in-memory service in the second browser, before it retries the missing statement.
+  const other=profiles.find(p=>p!==winner);
+  await other.ctx.route(api+'/**',async route=>{
+    const req=route.request();
+    await route.fulfill(await dispatch(req.url().slice(api.length),req.method(),await req.allHeaders(),req.postDataBuffer()));
+  });
+  const web=await openCommerceWebsite({context:other.ctx,origin:api,account});
+  const money=web.el('.money-stores > table > tbody > tr:not(.money-inline)');
+  await web.open('/funds');
+  assert.match(await money.innerText(),/未结算金额未返回/);
+  assert.match(await money.innerText(),/400\.34 人民币/);
+  assert.doesNotMatch(await money.innerText(),/45\.00 泰铢|摘要未读全|沿用/);
   await winner.restart();
   assert.equal(await winner.pending(),1);
   winner.offline=false;
@@ -199,9 +219,20 @@ try{
   assert.equal(events.filter(e=>e.name==='auto/start').at(-1).skip,'busy');
   // Accelerate the one-hour service clock and fire a real extension alarm without reloading the shop.
   offset+=3600001;
-  const other=profiles.find(p=>p!==winner);
   const alarm=await other.app.evaluate(()=>chrome.alarms.get('operations-auto-due'));
   assert.equal(alarm.scheduledTime,site.auto_sync.expiresAt);
+  await other.app.evaluate(()=>chrome.alarms.create('operations-auto-due',{when:Date.now()+300}));
+  await until(()=>count('auto/finish')===1);
+  assert.equal(count('/api/v1/pay/statement/stat/info'),2);
+  assert.equal(count('/api/v1/pay/payout/seller/payment/list'),1);
+  const {rows:[recovered]}=await db.query('SELECT summary FROM operations_shops');
+  assert.equal(recovered.summary.funds.fieldObservedAt.payouts,site.summary.funds.observedAt);
+  assert.equal(recovered.summary.funds.value.funds.statement_issue,undefined);
+  await web.open('/funds');
+  assert.match(await money.innerText(),/45\.00 泰铢/);
+  assert.match(await money.innerText(),/400\.34 人民币/);
+  assert.doesNotMatch(await money.innerText(),/未结算金额未返回|摘要未读全/);
+  await web.page.close();
   await other.app.evaluate(()=>chrome.alarms.create('operations-auto-due',{when:Date.now()+300}));
   await until(()=>events.some(e=>e.skip==='interval'));
   assert.equal(count('products/performance'),1);
@@ -210,7 +241,7 @@ try{
   assert.equal(count('products/upload'),1);
   assert.equal(count('login'),2);
   assert.deepEqual(errors,[]);
-  console.log('PASS two profiles, one reservation and catalog, finance, dropped performance reply, worker restart, online receipt, alarm, no replay');
+  console.log('PASS two profiles, one catalog, TH statement diagnostic and recovery, retained payout, dropped performance reply, worker restart, online receipt, alarm, no replay');
 }catch(error){
   console.error(errors,events.slice(-32));
   throw error;

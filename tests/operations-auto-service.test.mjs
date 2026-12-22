@@ -29,6 +29,30 @@ async function setup(t) {
   return {...f,a,b,browser,web,send,reserve,release,product,health,shelf};
 }
 
+test('only a current website session can request public quotes and receive the result',{skip},async t=>{
+  const {fixture}=await import('../operations-service/acceptance-fixture.mjs');
+  const calls=[],route='finance/rates?currencies=MXN,THB';
+  const response={rates:{MXN:'0.3319'},fetchedAt:{MXN:start},stale:[]};
+  const referenceRates=codes=>{
+    calls.push(codes);
+    if(calls.length===2)f.advance(86400001);
+    return response;
+  };
+  const f=await fixture(t,{fixtureMode:false,referenceRates});
+  const web=await f.website(),device=await f.device();
+  await f.request(route,{},undefined,401);
+  await f.request(route,device,undefined,401);
+  await f.request(route+'&amount=999',web,undefined,400);
+  await f.request('finance/rates?currencies=https://example.invalid',web,undefined,400);
+  assert.equal((await f.request('overview',web)).data.referenceRates,undefined);
+  await f.request('device/shops/bind',device,{shop});
+  assert.equal((await f.request('overview',web)).data.referenceRates,true);
+  assert.equal((await f.request('device/overview',device)).data.referenceRates,undefined);
+  assert.deepEqual((await f.request(route,web)).data,response);
+  await f.request(route,web,undefined,401);
+  assert.deepEqual(calls,[['MXN','THB'],['MXN','THB']]);
+});
+
 test('automatic reservation requires an exact site grant and shares its health window across browsers',{skip},async t=>{
   const {a,b,web,send,reserve,release,health,shelf,restart,advance}=await setup(t);
   assert.deepEqual(await send('health'),{healthEnabled:false,autoSyncVersion:1});
@@ -338,6 +362,50 @@ test('independent failures retry only due parts, keeping successful data and clo
   assert.equal(last.funds.fieldObservedAt.statement,start);
 });
 
+test('statement-only retries retain payment and statement clocks, replace diagnostics and clear on recovery',{skip},async t=>{
+  const {begin,finish,release,send,summary,request,web,advance,restart}=await independent(t);
+  await send('shops/bind',{shop});
+  const first=await begin();
+  const payouts={payouts:[],payouts_since:start};
+  await finish(first,'funds',{funds:{statement,...payouts}});
+  await release(first.autoId);
+  advance(15*hour);
+  const refresh=await begin(),at=start+15*hour;
+  for(const [group,value] of Object.entries({identity,sps,growth,deposit:{...deposit,deposit_flows:[],deposit_refunds:[]}}))
+    assert.equal((await finish(refresh,group,value)).saved,true);
+  const problem={statement_error:'incomplete',statement_issue:'adjustment_missing'};
+  assert.equal((await finish(refresh,'funds',{funds:{...payouts,...problem}})).partial,true);
+  await release(refresh.autoId);
+  await restart();
+  advance(5*minute);
+  const retry=await begin();
+  assert.deepEqual(retry.metricDue,['statement']);
+  const limited={statement_error:'limited',statement_issue:'unsettled_limited'};
+  const receipt=await finish(retry,'funds',{funds:limited},{retry:'limited'});
+  assert.deepEqual(receipt,{saved:true,partial:true,nextSyncAt:at+5*minute+hour});
+  assert.deepEqual(await finish(retry,'funds',{funds:limited},{retry:'limited'}),receipt);
+  const row=(await summary()).funds;
+  assert.deepEqual(row,{observedAt:at,fieldObservedAt:{statement:start},readRevision:1,
+    value:{funds:{...payouts,statement,...limited}}});
+  const read=await request('finance/details',web,{key,group:'funds',observedAt:at,readRevision:1});
+  assert.deepEqual(read.data.entry,row);
+  assert.doesNotMatch(JSON.stringify(await send('overview')),/statement_issue|unsettled_limited/);
+  await release(retry.autoId);
+  assert.equal((await begin()).skipped,'limited');
+  advance(hour);
+  const legacy=await begin();
+  assert.deepEqual(legacy.metricDue,['statement']);
+  await finish(legacy,'funds');
+  assert.deepEqual((await summary()).funds.value.funds,{...payouts,statement,statement_error:'failed'});
+  await release(legacy.autoId);
+  advance(30*minute);
+  const recovery=await begin();
+  const fresh={...statement,unsettled_amount:'7.0000'};
+  assert.equal((await finish(recovery,'funds',{funds:{statement:fresh}})).partial,undefined);
+  assert.deepEqual((await summary()).funds,{observedAt:at+35*minute+hour,fieldObservedAt:{payouts:at},
+    value:{funds:{...payouts,statement:fresh}}});
+});
+
 test('merchant denial affects one group, rate limits pause the site and verification requires an explicit resume',{skip},async t=>{
   const {b,begin,finish,release,send,advance,restart}=await independent(t);
   await send('shops/bind',{shop});
@@ -437,7 +505,7 @@ test('a denied financial part waits for the normal window while a failed sibling
     assert.equal((await finish(lease,group,value)).saved,true);
   const half={...deposit,deposit_account:{opened:true,flows_error:'denied',refunds_error:'incomplete'}};
   assert.equal((await finish(lease,'deposit',half)).partial,true);
-  const errors={funds:{statement_error:'denied',payouts_error:'failed'}};
+  const errors={funds:{statement_error:'denied',statement_issue:'settled_denied',payouts_error:'failed'}};
   assert.deepEqual(await finish(lease,'funds',errors),{saved:true,partial:true,nextSyncAt:start+5*minute});
   await release(lease.autoId);
   assert.deepEqual((await summary()).funds,{failedAt:start,value:errors});
@@ -453,6 +521,6 @@ test('a denied financial part waits for the normal window while a failed sibling
   assert.equal((await release(retry.autoId)).nextSyncAt,start+15*hour);
   const result=await summary();
   assert.deepEqual(result.funds,{observedAt:start+5*minute,
-    value:{funds:{payouts:[],payouts_since:start,statement_error:'denied'}}});
+    value:{funds:{payouts:[],payouts_since:start,statement_error:'denied',statement_issue:'settled_denied'}}});
   assert.deepEqual(result.deposit.value.deposit_account,{opened:true,flows_error:'denied'});
 });

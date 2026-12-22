@@ -1,4 +1,4 @@
-import {hasPaymentTime, sameFinanceRead, withdrawalType} from './web-finance-status.js';
+import {hasPaymentTime, sameFinanceRead, statementIssue, withdrawalType} from './web-finance-status.js';
 import {depositRow, units} from './web-money.js';
 import {sharedShopMetrics} from '../src/operations-model.js';
 
@@ -109,6 +109,10 @@ function funds(raw, independent) {
     if (raw.payouts_capped === true) result.payouts_capped = true;
   }
   failure(raw,result,'statement_error',statement !== undefined);
+  if (raw.statement_issue !== undefined) {
+    check(statementIssue(raw.statement_issue,result.statement_error));
+    result.statement_issue=raw.statement_issue;
+  }
   failure(raw,result,'payouts_error',payouts !== undefined);
   check(result.statement || result.payouts || (independent && (result.statement_error || result.payouts_error)));
   return {funds:result};
@@ -139,7 +143,9 @@ export function mergeFinance(previous, group, observedAt, value) {
     const next = {...value.funds};
     for(const part of ['statement','payouts']){
       const error=part+'_error';
-      if(next[part]===undefined && !next[error] && old.funds?.[error])next[error]=old.funds[error];
+      if(next[part]!==undefined || next[error] || !old.funds?.[error])continue;
+      next[error]=old.funds[error];
+      if(part==='statement' && statementIssue(old.funds.statement_issue,next[error]))next.statement_issue=old.funds.statement_issue;
     }
     keep(old.funds,next,'statement');
     keep(old.funds,next,'payouts',['payouts_since','payouts_capped']);
@@ -214,6 +220,7 @@ function projectedDeposit(source,detail){
 }
 function projectedFunds(source,detail,now){
   const funds=snapshot(source,{payouts_since:stamp,payouts_capped:flag,statement_error:problem,payouts_error:problem});
+  if(statementIssue(source?.statement_issue,funds.statement_error))funds.statement_issue=source.statement_issue;
   if(record(source?.statement))funds.statement=snapshot(source.statement,statementFields);
   if(Array.isArray(source?.payouts)){
     // Omitted status is valid on a legacy paid-only projection. A missing

@@ -10,8 +10,8 @@
 // --limit-race also saves a newer observation through a second device before
 // the browser receives its simulated 429.
 // --limit-refresh opens a newer first page in the same browser during the 429.
-// --partial uses the signed-in site to compare first failures, payment-only
-// success, and partial readings with earlier records from a second device.
+// --partial tests the legacy product-triggered protocol with first failures,
+// payment-only success and earlier records from a second device.
 // --silent uses the real 60s timer and the local-only product provider.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -140,7 +140,7 @@ async function setup() {
   manifest.name = '星轨 · 本机商品和资金模拟';
   manifest.host_permissions.push('http://127.0.0.1/*');
   const hosts = Object.fromEntries(sites.map(s => [s.origin,s.region]));
-  const options = JSON.stringify({origin,hosts});
+  const options = JSON.stringify({origin,hosts,legacy:partial});
   await fs.writeFile(path.join(dir,'fixture-transport.js'),'('+installCommerceTransport.toString()+')('+options+');\n');
   await fs.writeFile(path.join(dir,'fixture-worker.js'),"import './fixture-transport.js';\nimport './background.js';\n");
   manifest.background.service_worker = 'fixture-worker.js';

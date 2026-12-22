@@ -165,6 +165,8 @@ test('153: payment-only, skipped, retained and failed reads preserve independent
   assert.match(payment,/"最近付款成功（北京）","摘要同步（北京）","回款同步（北京）","数据提示"/);
   assert.match(payment,/"CNY","2.00","2026-12-17 15:00","—","2026-12-17 16:00","摘要未读全"/);
   assert.doesNotMatch(payment,/未同步|沿用上次/);
+  const diagnosed={...one,value:{funds:{...one.value.funds,statement_issue:'unsettled_currency_mismatch'}}};
+  assert.match(await sheet(diagnosed),/"未结算币种与其他项不一致"/);
   const skipped=await sheet({observedAt:now,value:{funds:{statement,payouts_error:'skipped'}}});
   assert.match(skipped,/"2026-12-17 16:00","—","回款已跳过"/);
   const older={...source,observedAt:at};

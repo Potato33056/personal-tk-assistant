@@ -217,18 +217,31 @@ function decimalOrNull(value) {
 export function statementAmounts(values) {
   const statement = {currency:null};
   for (const name of ['settled','adjustment','paid','unsettled']) {
-    const field = values[name];
-    if (!optional(field) && !object(field)) throw new Error('资金金额结构无效。');
+    const invalid = (reason, message) => {
+      throw Object.assign(new Error(message), {statementIssue:name+'_'+reason});
+    };
+    let field = values[name];
+    if (!optional(field) && !object(field)) invalid('format','资金金额结构无效。');
+    // The stat container can be the money itself or wrap a complete money
+    // object. Never borrow an outer currency to repair an incomplete pair.
+    if (name === 'unsettled' && object(field?.amount)) {
+      if (!optional(field.currency)) {
+        if (!validCurrency(field.currency)) invalid('currency_invalid','资金币种格式无效。');
+        if (validCurrency(field.amount.currency) && field.currency !== field.amount.currency)
+          invalid('currency_mismatch','未结算金额币种不一致。');
+      }
+      field = field.amount;
+    }
     const code = field?.currency;
     if (!optional(code)) {
-      if (!validCurrency(code)) throw new Error('资金币种格式无效。');
-      if (statement.currency && statement.currency !== code) throw new Error('四项资金币种不一致。');
+      if (!validCurrency(code)) invalid('currency_invalid','资金币种格式无效。');
+      if (statement.currency && statement.currency !== code) invalid('currency_mismatch','四项资金币种不一致。');
       statement.currency = code;
     }
     const missing = optional(field?.amount);
     const amount = missing ? null : decimalOrNull(field.amount);
-    if (!missing && amount === null) throw new Error('资金金额格式无效。');
-    if (!missing && !code) throw new Error('资金币种缺失。');
+    if (!missing && amount === null) invalid('format','资金金额格式无效。');
+    if (!missing && !code) invalid('currency_missing','资金币种缺失。');
     statement[name + '_amount'] = amount;
   }
   return statement;
