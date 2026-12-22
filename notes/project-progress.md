@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-22 · 自动同步第八阶段。** 广州日用服务已更新至 `c80d279`，原账号和原库保留。[线上复核与完整扩展验包](ui-acceptance-checklist.md#ops-auto-eight-1222)通过，本地已交付 `0.2.118.36`，见[发布、备份和回退记录](operations-same-account-handoff.md#ops-auto-eight-1222)和[适用范围](operations-inventory.md#ops-auto-eight-1222)。未操作比特、真店或 TUN，用户各浏览器配置尚未由本次操作更新，实体机长测留最后。
+
 **2026-12-22 · 自动同步第七阶段。** 以 `9f6b22b` 为基线，[多配置、登录自动同步、断网、切店与旧版升级模拟](ui-acceptance-checklist.md#ops-auto-seven-1222)已在本地完成。修复切店漏触发、后台中断与回执恢复、旧版登录协商和同址旧后台识别问题。见[适用范围](operations-inventory.md#ops-auto-seven-1222)与[升级交接](operations-same-account-handoff.md#ops-auto-seven-1222)。未改广州、比特和正式交付包，真实环境验证与长测另行安排。
 
 **2026-12-22 · 自动同步第六阶段。** 第四、第五阶段已合并本地提交 `fcd05d5`。第六阶段在本地完成[星轨自有入口替换和历史兼容](operations-same-account-handoff.md#ops-auto-six-1222)。[数据来源](operations-inventory.md#ops-auto-six-1222)和[模拟验收](ui-acceptance-checklist.md#ops-auto-six-1222)区分自备清单、商家榜、图片工具及尚未接通的服务。未改广州、比特或正式交付包。后续仍需跨配置、故障恢复和旧版升级专项验证，实体机长测留最后。

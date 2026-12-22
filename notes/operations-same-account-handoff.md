@@ -1,5 +1,19 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-auto-eight-1222"></a>
+
+## 2026-12-22 · 自动同步第八阶段，广州日用服务升级与完整扩展交付
+
+本轮服务和扩展均来自广州独立分支 `c80d279`。先切服务并通过本机公网复核，再交付扩展。见[验收结果](ui-acceptance-checklist.md#ops-auto-eight-1222)和[使用条件](operations-inventory.md#ops-auto-eight-1222)。未接真店、比特或 TUN，未在日用库写入任何模拟数据。
+
+- **在用程序**　原服务 `example-ops.service` 新增 `example-version.conf`，只覆盖 ExecStart，指向 `<DEPLOY_DIR>/app/operations-service/server.mjs`。保留 `example-version.conf`、原账号、原日用库 `<DATA_DIR>`、原回环 4348 和 `https://192.0.2.41/tk`。Node 22.24.0 和依赖锁未变。140 个运行文件，39 个新增或变化。服务 ZIP 的 SHA-256 为 `7991b8afec2f16f1fb8eb0cbc2f274f27a99efcf6fecfa527ac66fd55e555d22`，新 app.sha256 的摘要为 `532ffe19b814c9dfe0a7647c7009f03ee99cc0a3fdd860809a8a9d06abc253c4`。
+- **网关**　`/etc/nginx/conf.d/example.conf` 只增加设备端 `auto/start`、`auto/finish`、`sync/status`、`summary/status`、`products/performance-ids`、`products/performance` 和 `products/performance-status`。保留登录、限流、证书、其他路由及拒绝规则，不增加端口。
+- **停写与恢复**　首次停写因把 PGlite 残留的虚拟 PID 判断为运行中，约 1.5 秒后自动恢复原日用服务，未切库。独立空库正常关闭后也保留 `-42` 和 `/tmp/pglite/base`，可重开。随后核对服务正常退出、进程组清空和文件无占用，未删除标记。北京时间 11:30:08 再次停写，约 5.3 秒后新版健康检查通过，11:30:19 完成云端验证。
+- **备份**　`<BACKUP_DIR>` 仅 root 可读，包含原程序、网关、日用服务配置和数据库冷备，`database.sha256` 与 `static.sha256` 已复核。副本迁移保留 16 张原表的所有原字段值，增加 4 个可空字段。备份位于同一云主机，不能覆盖整机损失。若后续需退版，先停写并保全最新库和增量，恢复本轮备份的网关并验证，将 example-version.conf 移出服务配置后重载，确认回到 `<DEPLOY_DIR>` 和原日用库。先确认兼容性，勿用旧快照覆盖新增数据。不要执行 R4 的 rollback.sh 或回到 R5 模拟库。
+- **交付**　`demo/星轨-广州云端交付-0.2.118.36/` 含 `星轨-广州云端-0.2.118.36.zip` 和 `安装与登录.txt`。83,657,955 字节，SHA-256 为 `50a2fbb70811afcbb4706c8f49cf9eaa76e79d0b647782a143580661a4813213`。预设根地址，无内置登录资料。保留 .35，不替换用户配置。原文件夹加载的旧版需在同路径更新并重新加载扩展，核对 ID、旧任务与回执。平台托管安装不适用此步骤。
+
+沿用现有部署工具，参考 [Capistrano 发布与退版](https://github.com/capistrano/capistrano/blob/master/lib/capistrano/tasks/deploy.rake)和 [PGlite 数据目录说明](https://github.com/electric-sql/pglite/blob/main/docs/docs/api.md)。本服务启动时会比较脚本实际路径，使用明确版本目录。未引入新的部署服务。
+
 <a id="ops-auto-seven-1222"></a>
 
 ## 2026-12-22 · 自动同步第七阶段，本地综合模拟验收
