@@ -1,5 +1,16 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-fx-live-1222"></a>
+
+## 2026-12-22 · 独立取价第三步，广州原址升级
+
+应用提交 `d384f71`，前版 `976e403`。[设计及本地测试](#ops-fx-worker-1222)与[线上验收](ui-acceptance-checklist.md#ops-fx-live-1222)分开记录。未改浏览器扩展，沿用 0.2.118.37。没有操作比特、商家后台或 TUN。
+
+- 以广州原服务包为基线。增量包 `quotes-d384f71.zip` 的 SHA-256 为 `61c23b0195cf47d4d736268a2acd632a6367473a5c7098fce9ef3300de0e066e`。主程序 141 个运行文件中变更 4 个，运行清单摘要为 `890b2e07da2912ff3faa64477c81d512818f519de8a5acbfc8c7934c2aa37b12`。112 个网页资源中替换两项。保留原 Node、依赖、网关、鉴权、续期、IP、端口和日用库。
+- 独立取价服务 `xinggui-fx.service` 已启用开机启动。专用无交互登录用户 `xinggui-fx` 运行 `/opt/example-fx/fx-worker.mjs`，缓存位置为 `/var/cache/example-fx/rates.json`。主服务仍为 `example-ops.service`，`example-version.conf` 只把启动程序指向 `<DEPLOY_DIR>/app/operations-service/server.mjs`。出站仍限回环，原 `example-version.conf` 和 `<DEPLOY_DIR>` 保留。
+- 北京时间 15:53:26.976 停写，15:53:32.452 恢复健康，15:53:38.903 自动验收通过。仅 root 可读的同机备份位于 `<BACKUP_DIR>`，程序、配置和冷备摘要已再核对。回退前先保全最新数据，核验旧版兼容性，再停止主服务，移出本轮 `example-version.conf`，重新加载并核对原启动路径与隔离，启动原服务并复验 HTTPS，最后停用新增独立任务。无需切换网关，勿用旧库覆盖后续业务。
+- 正式登录后，资金页与同源汇率接口均已验收。真实上游重复行情触发自动重试，约 31 秒后更新成功。没有暂停或重启任务，没有改动缓存，未进行人为断网。详见[线上验收](ui-acceptance-checklist.md#ops-fx-live-1222)。
+
 <a id="ops-fx-worker-1222"></a>
 
 ## 2026-12-22 · 独立取价与只读汇率缓存，本地第二步
