@@ -24,6 +24,57 @@ function profile(){
   return {data,local,worker,wake:(key=dueAlarm)=>alarms[key]?.scheduledTime};
 }
 
+test('a verified short job precedes ordinary work and can run again during a long catalog read',async()=>{
+  const events=[],catalog=Promise.withResolvers(),started=Promise.withResolvers();
+  const later=Promise.withResolvers(),release=Promise.withResolvers();
+  let wake,checks=0;
+  const chrome={storage:{local:profile().local,session:{set:async()=>{}}},permissions:{contains:async()=>true},
+    alarms:{get:async key=>key===dueAlarm&&wake?{scheduledTime:wake}:undefined,
+      create:async(key,{when})=>{if(key===dueAlarm)wake=when;},clear:async()=>{}}};
+  const sync=createAutoSync({chrome,now:()=>start,storedSession:async()=>connection,checkReceipt:async()=>{},
+    request:async(_,route)=>{
+      events.push(route);
+      return route==='auto/start'?reservation:{released:true,nextSyncAt:start+hour};
+    },
+    readProducts:async()=>{events.push('catalog');started.resolve();return catalog.promise;},
+    runShort:async({bound})=>{
+      await bound.assertCurrent();
+      events.push('short');
+      if(++checks===2){later.resolve();await release.promise;}
+      return {nextSyncAt:start+(checks===1?120000:60000)};
+    }});
+  const scan=()=>sync.scan(connection,{bound});
+  const first=scan();
+  await started.promise;
+  const second=scan(),third=scan();
+  await later.promise;
+  assert.deepEqual(events,['short','auto/start','catalog','short']);
+  release.resolve();
+  catalog.resolve({status:'completed'});
+  await Promise.all([first,second,third]);
+  assert.deepEqual(events,['short','auto/start','catalog','short','auto/finish']);
+  assert.equal(wake,start+60000);
+});
+
+test('an unresolved metric receipt is reconciled without a document before requesting fresh work',async()=>{
+  const f=profile(),calls=[];
+  const id=JSON.stringify([connection.origin,connection.username,shop.bindingKey,operationsShopKey(shop)]);
+  const key='operationsMetricPending:'+id;
+  f.data[key]={sequence:45,group:'funds'};
+  const scan=f.worker(async(_,route,body)=>{
+    calls.push(route);
+    if(route==='summary/status'){
+      assert.equal(body.sequence,45);
+      return {groups:['funds']};
+    }
+    assert.equal(body.metricVersion,undefined);
+    return {skipped:'interval'};
+  });
+  await scan({...bound,tabId:undefined});
+  assert.deepEqual(calls,['summary/status','auto/start']);
+  assert.equal(f.data[key],undefined);
+});
+
 test('a worker interrupted during its first read leaves a wakeup by the lease deadline',async()=>{
   const p=profile(),entered=Promise.withResolvers(),resume=Promise.withResolvers();
   const scan=p.worker(async(_,route)=>route==='auto/start'?reservation:{released:true},

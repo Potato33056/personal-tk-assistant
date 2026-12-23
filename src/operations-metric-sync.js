@@ -23,7 +23,6 @@ function confirmedPart(snapshot,group) {
 
 export function metricJob({chrome,request,connection,bound,now,read=readShopMetric}){
   const {tabId,documentId,url,shop}=bound;
-  if(!Number.isInteger(tabId)||tabId<=0||!documentId)return;
   // auto/start sends the initial type. Later checks can fill it in during this lease.
   let reportedType=shop.sellerType;
   const scope={key:operationsShopKey(shop),bindingKey:shop.bindingKey};
@@ -44,6 +43,8 @@ export function metricJob({chrome,request,connection,bound,now,read=readShopMetr
       return false;
     }
   }
+  // Receipt lookup only needs verified ownership, not a live merchant document.
+  if(!Number.isInteger(tabId)||tabId<=0||!documentId)return {reconcile};
   async function run(grant,snapshot,updates){
     const {metricDue,metricSequence,autoId,financeVersion,payoutRateChars}=grant;
     const save=summaryWriter(local,send,scope,pendingKey,metricSequence,autoId);

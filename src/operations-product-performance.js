@@ -43,7 +43,6 @@ async function readWindow({bound,ids,dateRange,context,read,pace}) {
 
 export function productPerformance({chrome,request,connection,bound,now,read=readProducts,pace=shopHealthPacer()}){
   const {tabId,documentId,url,shop}=bound;
-  if(!Number.isInteger(tabId)||tabId<=0||!documentId)return;
   const scope={key:operationsShopKey(shop),bindingKey:shop.bindingKey};
   const local=chrome.storage.local;
   const pending='operationsPerformancePending:'+JSON.stringify([connection.origin,connection.username,scope.bindingKey,scope.key]);
@@ -112,5 +111,5 @@ export function productPerformance({chrome,request,connection,bound,now,read=rea
       !items?'performanceFailed':reply.partial?'performancePartial':'performance');
     return {status,nextSyncAt:reply?.nextSyncAt};
   }
-  return {reconcile,run};
+  return Number.isInteger(tabId)&&tabId>0&&documentId?{reconcile,run}:{reconcile};
 }

@@ -177,7 +177,7 @@ const financial={deposit:['deposit','deposit_flows','deposit_refunds'],funds:['s
 const retryMinutes=[5,15,30,60];
 const interval=15*3600000;
 function clock(previous,failed,retry,at){
-  if(!failed||retry==='denied')return {updatedAt:at,at:at+interval};
+  if(!failed||retry==='denied')return {updatedAt:at,at:at+interval,...(failed?{denied:true}:{})};
   if(retry==='blocked')return {updatedAt:at,at};
   const failures=Math.min((previous?.failures??0)+1,retryMinutes.length);
   return {updatedAt:at,at:at+retryMinutes[failures-1]*60000,failures};
@@ -248,6 +248,7 @@ async function finishMetric(tx,input,deviceDigest,now,fixtureMode,typeOnly){
   if(typeOnly&&effective<(previous?.failedAt??previous?.observedAt??0))return {saved:false};
   const outcome=typeOnly&&sellerType===2?{}:updateParts(state,group,parts,previous,value,retry,at);
   if(!outcome)return {saved:false};
+  if(state.login)state.login.metrics=state.login.metrics.filter(part=>!parts.includes(part));
   if(!value&&group==='funds'&&parts.length===1&&previous?.value)
     value={funds:{[parts[0]+'_error']:['limited','denied'].includes(retry)?retry:'failed'}};
   const onlyErrors=value?.funds&&!value.funds.statement&&!value.funds.payouts;

@@ -153,7 +153,7 @@ function beginInfo(run) {
     ...(run.mode==='incremental'?{since_update_time:Number(run.since_update_time)}:{})};
 }
 
-async function begin(tx,input,run,at,deviceDigest,total,autoId) {
+async function begin(tx,input,run,at,deviceDigest,total,autoId,refresh) {
   const {key,bindingKey,sequence}=input;
   if(!Number.isSafeInteger(total)||total<0||total!==input.total)invalid();
   if(!total || total>9999)return {skip:!total?'empty':'too_many'};
@@ -161,7 +161,7 @@ async function begin(tx,input,run,at,deviceDigest,total,autoId) {
     if(run.cancelled||run.device_digest!==deviceDigest||run.binding_key!==bindingKey||run.expected!==total)changed();
     return run.completed_at?{skip:'completed',next_sync_at:Number(run.completed_at)+syncWindow}:beginInfo(run);
   }
-  const delay=allowed(run,at);
+  const delay=allowed(run,at,refresh);
   if(delay.skip)return delay;
   const last=run?.last_complete;
   const since=last&&run.binding_key===bindingKey&&input.supports_incremental===true?Number(run.since_update_time):0;
@@ -240,6 +240,7 @@ async function complete(tx,run,ids,at) {
   await tx.query(`UPDATE operations_product_runs SET completed_at=$2,last_complete=$2,
     since_update_time=$3,receipt=$4 WHERE shop_key=$1`,[key,at,watermark.value,JSON.stringify({fingerprint,result})]);
   await tx.query('DELETE FROM operations_product_batches WHERE sync_key=$1',[run.sync_key]);
+  await tx.query("UPDATE operations_shops SET metric_sync=metric_sync #- '{login,catalog}' WHERE shop_key=$1 AND metric_sync->'login' ? 'catalog'",[key]);
   return result;
 }
 
@@ -270,10 +271,11 @@ async function syncWithGrant(tx,action,input,deviceDigest,now) {
   const run=(await tx.query('SELECT * FROM operations_product_runs WHERE shop_key=$1 FOR UPDATE',[key])).rows[0];
   const at=now();
   if(action.startsWith('performance'))return productPerformance(tx,action,input,site,run,deviceDigest,at);
+  const refresh=autoId=>!!autoId&&site.auto_sync?.loginRefresh&&site.metric_sync?.login?.catalog&&run?.auto_id!==autoId;
   if(action==='preflight') {
     if(input.autoId!==undefined&&!liveAuto(site.auto_sync,input.autoId,deviceDigest,at,'productEnabled',bindingKey))
       return {skip:'unbound'};
-    const recent=allowed(run,at);
+    const recent=allowed(run,at,refresh(input.autoId));
     return recent.skip?recent:{run:true,shop_id:site.seller_id};
   }
   if(action==='status') {
@@ -293,7 +295,7 @@ async function syncWithGrant(tx,action,input,deviceDigest,now) {
     if(!Number.isSafeInteger(sequence)||summary?.sequence!==sequence||summary.productVersion!==1||summary.bindingKey!==bindingKey||
       summary.deviceDigest!==deviceDigest||!summary.groups?.includes('count')||site.count?.failedAt)changed();
     if(summary.autoId&&(input.silent!==true||!liveAuto(site.auto_sync,summary.autoId,deviceDigest,at,'productEnabled',bindingKey)))changed();
-    return begin(tx,input,run,at,deviceDigest,site.count?.value?.count,summary.autoId);
+    return begin(tx,input,run,at,deviceDigest,site.count?.value?.count,summary.autoId,refresh(summary.autoId));
   }
   // A second browser can refresh the count without taking over this reserved sync key.
   if(!run || run.cancelled || run.device_digest!==deviceDigest || run.sync_key!==syncKey || Number(run.sequence)!==sequence ||

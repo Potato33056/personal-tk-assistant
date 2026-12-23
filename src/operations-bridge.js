@@ -29,6 +29,7 @@ const tabKey = 'operationsSellerTab';
 const tabShopKey = id => 'operationsCurrentShop:' + id;
 const sellerKey = 'operationsObservedSeller';
 const alarmName = 'operations-health-sync';
+const loginAlarm = 'operations-login-recovery';
 const settingsLifetime = 6 * 60 * 60 * 1000;
 const unconfirmedStart = '未能确认同步请求，未读取店铺健康数据。';
 const unknownBinding = '未能确认授权状态，请先刷新列表核对。';
@@ -109,6 +110,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     await chrome.storage.session.remove(autoStatusKey);
     await chrome.alarms.clear(dueAlarm);
     await chrome.alarms.clear(recoveryAlarm);
+    await chrome.alarms.clear(loginAlarm);
   }
   async function activateAlarm() {
     const minutes = HEALTH_SYNC_INTERVAL / 60000;
@@ -195,7 +197,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   const products=createProductRiskBridge({chrome,storedSession,request,bindSeller,isMerchant,now});
   const penalty=createPenaltyFlow({local,storedSession,request,now});
   const automatic=discoverSellers && createAutoSync({chrome,storedSession,request,discoverSellers,
-    observeSeller,cachedSeller,collect,checkReceipt,refreshRisks:products.refresh,now,readMetric});
+    observeSeller,cachedSellers,collect,checkReceipt,refreshRisks:products.refresh,now,readMetric});
   // An extension update can retain a login from before automatic scheduling.
   // Share a single probe. A legacy service can be upgraded while this worker is still running.
   let negotiated;
@@ -219,9 +221,21 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     // A retained login must not probe the service after its origin permission was revoked.
     if(automatic&&connection.autoSyncVersion!==1&&!await chrome.permissions.contains({origins:[connection.origin+'/*']}))
       return {skipped:'permission'};
-    if(await supportsAuto(connection))return automatic.scan(connection,options);
+    if(await supportsAuto(connection)){
+      const loginRefresh=connection.loginRefresh===true&&!options.afterHealth;
+      return automatic.scan(connection,{...options,loginRefresh,
+        onLoginChecked:loginRefresh&&!options.page?()=>navigator.locks.request(authLock,async()=>{
+          const current=await storedSession();
+          assertCurrentSession(connection,current);
+          if(!current.loginRefresh)return;
+          delete current.loginRefresh;
+          delete current.sellerOrigins;
+          await local.set({[sessionKey]:current});
+          await chrome.alarms.clear(loginAlarm);
+        }):undefined});
+    }
     if(options.alarm){
-      const bound=await cachedSeller(connection);
+      const [bound]=await cachedSellers(connection,new Set(),()=>{},true);
       if(bound)return collect(connection,bound);
       return;
     }
@@ -268,28 +282,58 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     });
   }
 
-  // A late identity response from a previous tab must not become the next alarm's seller.
-  let observation = 0;
+  // Serialize hint updates across sites. A hint is never proof of a login or binding.
+  const observations=new Map(),merchants=new Map();
+  let hintsQueue=Promise.resolve();
+  function editHints(connection,edit){
+    const work=hintsQueue.then(async()=>{
+      const hints=await readHints();
+      assertCurrentSession(connection,await storedSession());
+      const next=edit(hints);
+      if(!next)return;
+      if(next.length)await local.set({[sellerKey]:next});
+      else await local.remove(sellerKey);
+    });
+    hintsQueue=work.catch(()=>{});
+    return work;
+  }
+  async function readHints(){
+    const value=(await local.get(sellerKey))[sellerKey];
+    return (Array.isArray(value)?value:[value]).filter(h=>h?.shop?.bindingKey&&h.shop.sellerId&&
+      h.shop.region&&h.shop.origin&&(!packagedOrigin||h.fixedOrigin===true)&&isMerchant(h.pageOrigin));
+  }
+  const sameSite=(a,b)=>a.bindingKey===b.bindingKey&&operationsShopKey(a)===operationsShopKey(b);
+  // A cached read must also notice A → B → A when both changes happened between
+  // two of its identity calls. Pin the observation, not just the final seller ID.
+  function identify(url,shop){
+    const previous=merchants.get(url);
+    if(previous&&sameSite(previous,shop))return previous;
+    const identity={...shop};
+    merchants.set(url,identity);
+    return identity;
+  }
+  function rememberSeller(connection,pageOrigin,shop,valid){
+    const account=accountKey(connection);
+    const {bindingKey,sellerId,region,origin}=shop;
+    return editHints(connection,hints=>{
+      if(!valid())return;
+      const hint={...stamp,account,pageOrigin,shop:{bindingKey,sellerId,region,origin}};
+      return [hint,...hints.filter(h=>h.account!==account||h.pageOrigin!==pageOrigin||!sameSite(shop,h.shop))];
+    });
+  }
   async function observeSeller(connection, sender, epoch) {
-    const revision = ++observation;
     const currentTabKey = tabShopKey(sender.tab.id);
-    let bound;
-    try {bound = await bindSeller(sender, epoch);}
-    catch (error) {
-      if (revision === observation) await local.remove(sellerKey);
-      throw error;
-    }
-    const current = await storedSession();
-    if (current?.credential !== connection.credential) throw Object.assign(new Error('星轨登录状态已变化。'), {status:401});
-    const {bindingKey, sellerId, region, origin} = bound.shop;
+    const revision=Symbol();
+    observations.set(currentTabKey,revision);
+    const bound=await bindSeller(sender,epoch);
+    assertCurrentSession(connection,await storedSession());
     const account = accountKey(connection);
+    const current=()=>observations.get(currentTabKey)===revision;
+    if(!current())throw Object.assign(new Error('店铺已切换。'),{scopeChanged:true});
     await chrome.storage.session.set({[currentTabKey]: {account, epoch, url: bound.url, key: operationsShopKey(bound.shop)}});
-    if (revision === observation) {
-      await local.set({[sellerKey]: {
-        ...stamp, account, pageOrigin: new URL(bound.url).origin,
-        shop: {bindingKey, sellerId, region, origin}
-      }});
-    }
+    const origin=new URL(bound.url).origin;
+    identify(origin,bound.shop);
+    await rememberSeller(connection,origin,bound.shop,current);
     return bound;
   }
 
@@ -300,21 +344,44 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     return collect(connection, bound);
   }
 
-  async function cachedSeller(connection) {
-    const cached = (await local.get(sellerKey))[sellerKey];
-    if (packagedOrigin && !cached?.fixedOrigin) return;
-    if (!cached?.shop?.bindingKey || cached.account !== accountKey(connection) || !isMerchant(cached.pageOrigin)) return;
-    const matches = shop => shop?.bindingKey === cached.shop.bindingKey &&
-      operationsShopKey(shop) === operationsShopKey(cached.shop);
-    const assertCurrent = async () => {
-      const current = (await local.get(sellerKey))[sellerKey];
-      if (current?.account !== cached.account || current.pageOrigin !== cached.pageOrigin || !matches(current.shop)) {
-        throw Object.assign(new Error('定时检查的店铺身份已变更。'), {scopeChanged: true});
-      }
-    };
-    // Use the cached origin only to re-read the merchant session, never as proof of identity.
-    const bound = await bindCachedSeller({url: cached.pageOrigin, assertCurrent});
-    if (matches(bound.shop)) return bound;
+  async function cachedSellers(connection,excluded,failed,legacy=false) {
+    if(!bindCachedSeller)return [];
+    const account=accountKey(connection),sites=[];
+    const hints=(await readHints()).filter(h=>h.account===account);
+    const origins=new Set(hints.map(h=>h.pageOrigin));
+    // A verified top frame can have closed between merchant and plugin login.
+    if(!legacy&&connection.loginRefresh)for(const url of connection.sellerOrigins??[])if(isMerchant(url))origins.add(url);
+    for(const url of origins){
+      if(excluded.has(url))continue;
+      try{
+        const candidates=hints.filter(h=>h.pageOrigin===url);
+        let shop;
+        const prior=merchants.get(url);
+        const assertCurrent=async()=>{
+          assertCurrentSession(connection,await storedSession());
+          if(!legacy&&!await chrome.permissions.contains({origins:[url+'/*']}))
+            throw Object.assign(new Error('商家站点权限已撤销。'),{sellerPermission:true,scopeChanged:true});
+          if(shop&&(merchants.get(url)!==shop||!(await readHints()).some(h=>h.account===account&&h.pageOrigin===url&&sameSite(shop,h.shop))))
+            throw Object.assign(new Error('定时检查的店铺身份已变更。'),{scopeChanged:true});
+        };
+        await assertCurrent();
+        const bound=await bindCachedSeller({url,assertCurrent});
+        if(merchants.get(url)!==prior&&!sameSite(merchants.get(url),bound.shop)){
+          await failed({scopeChanged:true});
+          continue;
+        }
+        shop=identify(url,bound.shop);
+        if(candidates.length&&!candidates.some(h=>sameSite(bound.shop,h.shop))){
+          await failed({scopeChanged:true});
+        }else{
+          if(!candidates.length)await rememberSeller(connection,url,bound.shop,()=>true);
+          await assertCurrent();
+          sites.push(bound);
+        }
+      }catch(error){await failed(error);}
+      if(legacy)break;
+    }
+    return sites;
   }
 
   // Persist only a ticket, never the payload. A lost final receipt can then be
@@ -336,7 +403,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     await local.remove(key);
     if(receipt.saved===true)return {saved:true,problems:[],recordCount:null};
   }
-  async function collect(connection, bound, {force = false,autoId,onSnapshot} = {}) {
+  async function collect(connection, bound, {force = false,autoId,loginRefresh=false,onSnapshot} = {}) {
     const key = operationsShopKey(bound.shop);
     const modern=!!autoId||await supportsAuto(connection);
     const clockKey = syncKey(connection, bound.shop)+(modern?':'+bound.shop.origin:'');
@@ -345,7 +412,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     if (active) {
       const result = await active.work;
       if (key !== active.key || (force && !active.force && ['interval', 'disabled'].includes(result.skipped))) {
-        return collect(connection, bound, {force,autoId,onSnapshot});
+        return collect(connection, bound, {force,autoId,loginRefresh,onSnapshot});
       }
       return result;
     }
@@ -356,7 +423,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         if(confirmed)return confirmed;
       }
       const clock = (await local.get(clockKey))[clockKey];
-      if (!force && clock?.nextSyncAt > now()) return {skipped: 'interval'};
+      if (!force && !(autoId && loginRefresh) && clock?.nextSyncAt > now()) return {skipped: 'interval'};
       await penalty.before(connection,bound.shop);
       await bound.assertCurrent();
       const nextSyncAt = now() + HEALTH_SYNC_INTERVAL;
@@ -451,16 +518,28 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     const previous = await storedSession();
     const next = {...stamp, origin, credential: result.credential, username: result.username};
     if(result.autoSyncVersion===1)next.autoSyncVersion=1;
+    const repeated=previous?.credential===next.credential&&accountKey(previous)===accountKey(next);
+    if(automatic){
+      if(!repeated||previous.loginRefresh)next.loginRefresh=true;
+      if(repeated&&previous.sellerOrigins)next.sellerOrigins=previous.sellerOrigins;
+      const tab=(await chrome.storage.session.get(tabKey))[tabKey];
+      if(tab?.sellerOrigins){
+        next.sellerOrigins=tab.sellerOrigins;
+        delete tab.sellerOrigins;
+        await chrome.storage.session.set({[tabKey]:tab});
+      }
+    }
     // Each explicit login gets a fresh UI generation. Never expose the
     // device credential to the app or the embedded selection document.
     if((result.selectionSample===true||result.selectionOwner===true) && localSelectionOrigin(origin)) next.selectionId=crypto.randomUUID();
     if(next.selectionId&&result.selectionOwner===true)next.selectionOwner=true;
     if(result.unbindReceipt===true)next.unbindSession=crypto.randomUUID();
     await chrome.storage.session.remove(websiteKey);
-    await stopAutomatic();
+    if(!repeated)await stopAutomatic();
     await chrome.storage.local.set({[sessionKey]: next, [browserKey]: browserId, [loginKey]: {origin, username: result.username}});
     await chrome.storage.local.remove('operationsDevice');
     await activateAlarm();
+    if(next.loginRefresh)await chrome.alarms.create(loginAlarm,{when:now()+300000});
     if (previous && previous.origin !== origin) await operationsRequest(previous, 'logout', {}).catch(() => {});
     return next;
   }
@@ -487,6 +566,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     }).catch(() => {}); // A closed or navigated tab has no authority to complete login.
   }, {url: [{pathEquals: '/', queryEquals: loginPath.slice(2)}]});
   chrome.tabs?.onRemoved?.addListener(tabId => {
+    observations.delete(tabShopKey(tabId));
     void chrome.storage.session.remove(tabShopKey(tabId));
     void navigator.locks.request(authLock, async () => {
       if ((await websiteLogin())?.tabId === tabId) await chrome.storage.session.remove(websiteKey);
@@ -508,7 +588,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   }
 
   // Call under authLock. Only a confirmed current-grant removal clears the seller identity.
-  async function signOut(connection, clearSeller = false) {
+  async function signOut(connection, clearSeller) {
     if (connection) {
       try {
         const result = await operationsRequest(connection, 'logout', {});
@@ -516,8 +596,8 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       } catch (error) {if (error.status !== 401) throw error;}
     }
     if (clearSeller) {
-      observation++;
-      await local.remove(sellerKey);
+      observations.clear();
+      await editHints(connection,hints=>hints.filter(h=>h.account!==accountKey(connection)||h.shop.bindingKey!==clearSeller));
       await chrome.storage.session.remove(tabKey);
       const keys = Object.keys(await chrome.storage.session.get(null));
       for (const key of keys) if (key.startsWith(tabShopKey(''))) await chrome.storage.session.remove(key);
@@ -553,15 +633,22 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       receipt=await request(connection,'shops/unbind-receipt',input);
     }
     if(!matches(receipt))throw new Error('解绑结果待核对。');
+    if((await storedSession())?.credential!==connection.credential)return {unbound:true,accountChanged:true};
     automatic?.cancel();
     products.invalidate(bindingKey);
-    if (bindingKey !== currentBindingKey) return {unbound:true};
+    if (bindingKey !== currentBindingKey) {
+      await editHints(connection,hints=>{
+        const kept=hints.filter(h=>h.account!==accountKey(connection)||h.shop.bindingKey!==bindingKey);
+        if(kept.length!==hints.length)return kept;
+      });
+      return {unbound:true};
+    }
     // The seller or plugin session can change while the service is processing the write.
     try {
       return await navigator.locks.request(authLock, async () => {
         if ((await storedSession())?.credential !== connection.credential) return {unbound:true, accountChanged:true};
         await bound.assertCurrent();
-        await signOut(connection, true);
+        await signOut(connection, bindingKey);
         return {unbound:true, signedOut:true};
       });
     } catch {
@@ -573,7 +660,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     if(message.type==='OPERATIONS_PRODUCT_RISKS')return products.load(message,sender);
     if (message.type === 'OPERATIONS_WEBSITE_HANDOFF') {
       const connection = await navigator.locks.request(authLock, () => redeemWebsiteLogin(message, sender));
-      void trigger(connection,{resumeMetrics:true}).catch(() => {});
+      void trigger(connection).catch(() => {});
       return null;
     }
     if (message.type === 'OPERATIONS_AUTO') {
@@ -583,11 +670,16 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
       try{if(new URL(frame.url).origin!==new URL(sender.url).origin)return {skipped:'page'};}
       catch{return {skipped:'page'};}
       const epoch = message.contextEpoch;
+      const connection = await storedSession();
+      const tab={id:sender.tab.id,url:frame.url,epoch};
+      if(automatic&&!connection){
+        const previous=(await chrome.storage.session.get(tabKey))[tabKey];
+        tab.sellerOrigins=[...new Set([...(previous?.sellerOrigins??[]),new URL(frame.url).origin])];
+      }
       await chrome.storage.session.set({
-        [tabKey]: {id: sender.tab.id, url: frame.url, epoch},
+        [tabKey]: tab,
         [tabShopKey(sender.tab.id)]: null
       });
-      const connection = await storedSession();
       if (!connection) return {skipped: 'login'};
       return trigger(connection,{page:{sender,epoch},resumeMetrics:message.resumeMetrics===true});
     }
@@ -604,7 +696,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
           throw Object.assign(new Error('另一页面已登录，已保留当前账号。'), {status:409});
         return signIn(origin, 'login', {username: message.username, password: message.password});
       });
-      void trigger(connection,{resumeMetrics:true}).catch(() => {});
+      void trigger(connection).catch(() => {});
       return {origin, username: connection.username};
     }
     if (message.type === 'OPERATIONS_LOGOUT') {
@@ -753,7 +845,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   }
 
   chrome.alarms?.onAlarm?.addListener(alarm => {
-    if (alarm.name !== alarmName && alarm.name!==dueAlarm && alarm.name!==recoveryAlarm) return;
+    if (![alarmName,dueAlarm,recoveryAlarm,loginAlarm].includes(alarm.name)) return;
     return (async () => {
       const connection = await storedSession();
       if (connection) await trigger(connection,{alarm:true});
@@ -767,6 +859,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   }
   chrome.runtime.onStartup?.addListener(()=>resume().catch(()=>{}));
   chrome.runtime.onInstalled?.addListener(()=>resume().catch(()=>{}));
+  if(automatic)globalThis.addEventListener?.('online',()=>resume().catch(()=>{}));
   // This capability stays inside the service worker. Never accept a count,
   // source URL or seller grant through an OPERATIONS_* message.
   send.beginProductList = createShopSummarySync({chrome, storedSession, request, bindSeller, fromApp, now,

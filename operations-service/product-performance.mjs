@@ -42,7 +42,7 @@ export async function productPerformance(tx,action,input,site,run,deviceDigest,a
   const same=prior&&prior.deviceDigest===deviceDigest&&prior.autoId===autoId;
   if(action==='performance-status')return same&&prior.sequence===sequence?prior.result:{saved:false};
   if(!liveAuto(lease,autoId,deviceDigest,at,'performanceEnabled',bindingKey))changed();
-  const gate=performanceWindow(run,site.count,prior,bindingKey,at);
+  const gate=performanceWindow(run,site.count,prior,bindingKey,at,lease.loginRefresh&&state.login?.performance);
   if(action==='performance-ids'){
     if(state.blocked||state.limitedUntil>at)return {skip:'disabled'};
     if(gate.skip)return gate;
@@ -86,6 +86,7 @@ export async function productPerformance(tx,action,input,site,run,deviceDigest,a
     failures?at+[5,15,30,60][failures-1]*60000:at+20*hour;
   const result={saved:true,...(partial?{partial:true}:{}),...(retry==='blocked'?{}:{nextSyncAt:next})};
   pauseMetrics(state,retry,at);
+  if(state.login)delete state.login.performance;
   state.performance={bindingKey,autoId,sequence,deviceDigest,digest,result,at:next,failures,partial,
     observedAt:present?observedAt:prior?.observedAt,...(failed?{failedAt:at}:present?{}:{emptyAt:at})};
   await tx.query('UPDATE operations_shops SET metric_sync=$2 WHERE shop_key=$1',[key,JSON.stringify(state)]);

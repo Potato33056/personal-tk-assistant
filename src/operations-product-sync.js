@@ -15,12 +15,20 @@ const catalogIdentity=(account,scope)=>JSON.stringify([...account,scope.bindingK
 const syncClock=(account,scope)=>'operationsProductSync:'+catalogIdentity(account,scope);
 const hasScope=shop=>validId(shop?.sellerId)&&shop.region&&shop.origin&&shop.bindingKey;
 
-export async function productUploadBlock(account,scope,local,at) {
+// A login grant can supersede only the success clock observed before
+// preflight. A newer manual upload, a retry or an open ticket still wins.
+const recent=(clock,at,refreshUntil)=>clock?.until>at&&(clock.retry||clock.until!==refreshUntil);
+const published=(account,scope,until,silent)=>({
+  [syncClock(account,scope)]:{until},
+  ...(silent?{['operationsProductPreflight:'+catalogIdentity(account,scope)]:{until:0}}:{})
+});
+
+export async function productUploadBlock(account,scope,local,at,refreshUntil) {
   const key=syncClock(account,scope);
   const clock=(await local.get(key))[key];
   if(tasks.has(key))return 'syncing';
   if(clock?.pending)return 'unconfirmed';
-  if(clock?.until>at)return 'synced_recently';
+  if(recent(clock,at,refreshUntil))return 'synced_recently';
 }
 
 // Reconcile before even consulting the preflight clock. A stopped worker
@@ -45,7 +53,7 @@ export async function reconcileCatalog({account,scope,local,send,now,assertCurre
     if(receipt?.status==='completed') {
       const until=Number.isSafeInteger(receipt.next_sync_at)&&receipt.next_sync_at>0 ?
         receipt.next_sync_at : (clock.startedAt??now())+duration;
-      await local.set({[key]:{until}});
+      await local.set(published(account,scope,until,clock.silent));
       if(until>now())return 'completed';
     } else if(receipt?.status==='incomplete') {
       if(clock.until>now())return 'unconfirmed';
@@ -148,7 +156,7 @@ export function preflightUntil(reply,at) {
 
 // Worker-side gate. The page supplies neither the account nor the sync clock.
 // A preflight decision only reserves another check, never an upload or receipt.
-export async function checkProductPreflight({shop,storedSession,local,request,now=Date.now}) {
+export async function checkProductPreflight({shop,storedSession,local,request,now=Date.now,refreshUntil}) {
   if(!hasScope(shop))return {skip:'no_shop'};
   const {sellerId,bindingKey}=shop;
   const scope={key:operationsShopKey(shop),bindingKey};
@@ -161,14 +169,17 @@ export async function checkProductPreflight({shop,storedSession,local,request,no
   const at=now();
   async function blocked() {
     // Reading the manual receipt can outlive the session or the seller tab.
-    const block=await productUploadBlock([origin,username],scope,local,at);
+    const block=await productUploadBlock([origin,username],scope,local,at,refreshUntil);
     const current=await storedSession();
     if(operationsShopKey(shop)!==scope.key||shop.bindingKey!==bindingKey)return 'scope_changed';
     if(current?.credential!==credential||current.origin!==origin||current.username!==username)return 'account_changed';
     return tasks.has(syncClock([origin,username],scope))?'syncing':block;
   }
   try {
-    if((await local.get(checkKey))[checkKey]?.until>at)return {skip:'local_recent'};
+    const prior=(await local.get(checkKey))[checkKey];
+    // Older workers kept the preflight deadline even after publication.
+    // New checks stay reserved until the catalog is actually acknowledged.
+    if(prior?.until>at&&(!refreshUntil||prior.retry))return {skip:'local_recent'};
     const before=await blocked();
     if(before)return {skip:before};
     let reply;
@@ -180,7 +191,7 @@ export async function checkProductPreflight({shop,storedSession,local,request,no
     if(reply?.run===true&&reply.shop_id!==sellerId)return {skip:'scope_changed'};
     const after=await blocked();
     if(after)return {skip:after};
-    const reservation={[checkKey]:{until:preflightUntil(reply,at)}};
+    const reservation={[checkKey]:{until:preflightUntil(reply,at),retry:true}};
     if(reply?.run!==true){
       // A refusal remains a refusal even if its retry time cannot be saved.
       try{await local.set(reservation);}catch{/* No load to release. */}
@@ -236,7 +247,7 @@ async function attachFingerprints(items,local,cacheKey,read,check) {
 }
 
 export async function uploadCatalog({items,total,scope,account,assertPage,request,now=Date.now,local,
-    read=readFingerprint,refresh=async()=>{},silent=false}) {
+    read=readFingerprint,refresh=async()=>{},silent=false,refreshUntil}) {
   const identity=catalogIdentity(account,scope);
   const clockKey=syncClock(account,scope);
   if(tasks.has(clockKey))return {skip:'running'};
@@ -272,8 +283,9 @@ export async function uploadCatalog({items,total,scope,account,assertPage,reques
         Number.isSafeInteger(scope.sequence)&&scope.sequence>clock.sequence;
       if(result?.status==='completed') {
         const confirmed=Number.isSafeInteger(result.next_sync_at)&&result.next_sync_at>0;
-        clock={until:confirmed?result.next_sync_at:(clock.startedAt??now())+duration};
-        await write(clock);
+        const until=confirmed?result.next_sync_at:(clock.startedAt??now())+duration;
+        await local.set(published(account,scope,until,clock.silent));
+        clock={until};
         // Only the server can release the slot. A newer, independently verified
         // full read may now be due. Never replay the receipt's own generation.
         if(!newer||!confirmed||clock.until>now()) {
@@ -283,15 +295,15 @@ export async function uploadCatalog({items,total,scope,account,assertPage,reques
         }
       } else if(result?.status!=='incomplete'||(clock.sequence!=null&&!newer))return {skip:'unconfirmed'};
     }
-    if(clock?.until>now())return {skip:'local_recent'};
+    if(recent(clock,now(),refreshUntil))return {skip:'local_recent'};
     task=await send('begin',{total,supports_incremental:true});
     if(!task?.sync_key||task.skip) {
-      await write({until:task?.skip==='recent'&&task.next_sync_at>now()?task.next_sync_at:now()+duration});
+      await write({until:task?.skip==='recent'&&task.next_sync_at>now()?task.next_sync_at:now()+duration,retry:true});
       return {skip:task?.skip||'unconfirmed'};
     }
     const sync_key=task.sync_key;
     const startedAt=now();
-    await write({startedAt,until:startedAt+hour,pending:sync_key,sequence:scope.sequence});
+    await write({startedAt,until:startedAt+hour,pending:sync_key,sequence:scope.sequence,...(silent?{silent:true}:{})});
     const prepared=await attachFingerprints(items,local,'operationsProductImages:'+PRODUCT_FP_ALGO+identity,read,assertPage);
     const since=Number(task.since_update_time);
     const incremental=task.mode==='incremental'&&Number.isFinite(since)&&since>0;
@@ -306,12 +318,12 @@ export async function uploadCatalog({items,total,scope,account,assertPage,reques
     }
     const result=await send('complete',{sync_key,product_ids:ids});
     if(result?.status!=='completed')return {skip:'unconfirmed'};
-    await write({until:now()+duration});
+    await local.set(published(account,scope,now()+duration,silent));
     await assertPage();
     await refresh().catch(()=>{});
     return result;
   }catch(error) {
-    if(!task && !error.scopeChanged && ![401,403,409].includes(error.status))await write({...clock,until:now()+hour}).catch(()=>{});
+    if(!task && !error.scopeChanged && ![401,403,409].includes(error.status))await write({...clock,until:now()+hour,retry:true}).catch(()=>{});
     throw error;
   }finally{tasks.delete(clockKey);}
 }

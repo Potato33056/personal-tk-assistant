@@ -47,7 +47,8 @@ export async function readMerchantIdentity(pageUrl, parseResponse, {includeShopN
       ...([2,3].includes(shopStatus) ? {shopStatus} : {})};
   } catch (error) {
     if (error?.productReadMessage) throw error;
-    throw fail('无法读取当前店铺身份。请确认商家后台已登录，再点击重试。');
+    throw fail('无法读取当前店铺身份。请确认商家后台已登录，再点击重试。',
+      {disconnected:error instanceof TypeError||error?.name==='AbortError'});
   } finally {
     clearTimeout(timeout);
   }

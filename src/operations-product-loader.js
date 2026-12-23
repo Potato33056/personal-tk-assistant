@@ -135,7 +135,7 @@ export async function checkAutomaticReceipts({chrome,request,connection,bound,no
 // A scheduled run gets a server-issued grant and a pinned seller document.
 // No iframe, cached product list or caller-supplied row can supply the count.
 export async function runAutomaticProducts({chrome,storedSession,request,connection,bound,autoId,healthEnabled,healthSynced,
-    now=Date.now,refreshRisks,read,metricVersion}) {
+    now=Date.now,refreshRisks,read,metricVersion,loginRefresh}) {
   if(!connection?.credential||!autoId||!bound?.shop?.bindingKey||!Number.isInteger(bound.tabId))return {status:'disabled'};
   const {shop:site,tabId,url}=bound;
   const {bindingKey,sellerId,origin,region}=site;
@@ -157,12 +157,15 @@ export async function runAutomaticProducts({chrome,storedSession,request,connect
     await assertPage();
     return result;
   };
+  let refreshUntil;
   const result=async status=>{
-    const times=await Promise.all(['operationsProductSync:','operationsProductPreflight:'].map(async prefix=>{
+    const [catalog,preflight]=await Promise.all(['operationsProductSync:','operationsProductPreflight:'].map(async prefix=>{
       const key=prefix+id;
-      return (await local.get(key))[key]?.until||0;
+      return (await local.get(key))[key];
     }));
-    const nextSyncAt=Math.max(...times);
+    // A count-only observation or failed check keeps its own retry window.
+    const superseded=refreshUntil&&catalog?.until===refreshUntil&&!catalog.pending&&!catalog.retry&&preflight?.retry;
+    const nextSyncAt=Math.max(superseded?0:catalog?.until||0,preflight?.until||0);
     return {status,...(nextSyncAt>now()?{nextSyncAt}:{})};
   };
   const reconcile=()=>checkAutomaticReceipts({chrome,request,connection,bound:{...bound,assertPage},now});
@@ -170,7 +173,10 @@ export async function runAutomaticProducts({chrome,storedSession,request,connect
     await assertPage();
     const recovered=await reconcile();
     if(recovered)return result(recovered.status);
-    const gate=await checkProductPreflight({shop:site,local,now,
+    const key='operationsProductSync:'+id;
+    const clock=loginRefresh===true&&(await local.get(key))[key];
+    if(clock?.until>now()&&!clock.pending&&!clock.retry)refreshUntil=clock.until;
+    const gate=await checkProductPreflight({shop:site,local,now,refreshUntil,
       storedSession:async()=>{await assertPage();return connection;},
       request:(_,route,body)=>send(route,{...body,autoId})});
     if(!gate.run) {
@@ -181,7 +187,7 @@ export async function runAutomaticProducts({chrome,storedSession,request,connect
     await bound.assertCurrent();
     const check=async()=>{
       await assertPage();
-      if(await productUploadBlock(account,scope,local,now()))stopped();
+      if(await productUploadBlock(account,scope,local,now(),refreshUntil))stopped();
     };
     const [page]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
       world:'MAIN',func:readSellerPageQuery,args:[url]});
@@ -206,7 +212,7 @@ export async function runAutomaticProducts({chrome,storedSession,request,connect
     if(!items)return result(metrics==='partial'?metrics:total?'too_many':'empty');
     if(start.productVersion!==1)return result('partial');
     await bound.assertCurrent();
-    const uploaded=await uploadCatalog({items,total,scope:{...scope,sequence},account,local,now,assertPage,
+    const uploaded=await uploadCatalog({items,total,scope:{...scope,sequence},account,local,now,assertPage,refreshUntil,
       request:send,silent:true,refresh:async()=>refreshRisks?.(connection,bound,assertPage)});
     if(uploaded?.status==='completed')return result(metrics);
     return result(uploaded?.skip==='unconfirmed'?'unconfirmed':'partial');

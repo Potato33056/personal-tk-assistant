@@ -255,7 +255,7 @@ async function changeBinding(tx, input, unbind, now, proof) {
     await tx.query('UPDATE operations_bindings SET revoked = true, revision = revision + 1, removal_proof = $2 WHERE binding_key = $1', [bindingKey,proof??null]);
     // Refuse late finishes without deleting snapshots, clocks or the site's own ignore flag.
     await tx.query(`UPDATE operations_shops SET sync_device = NULL, sync_batch = NULL,
-      summary_request = NULL, metric_sync = metric_sync-'request' WHERE shop_key = ANY($1::text[])`, [keys]);
+      summary_request = NULL, metric_sync = metric_sync-'request'-'login' WHERE shop_key = ANY($1::text[])`, [keys]);
     await tx.query('UPDATE operations_product_runs SET cancelled=true WHERE shop_key=ANY($1::text[]) AND completed_at IS NULL',[keys]);
   } else {
     await tx.query(`UPDATE operations_bindings SET shelved = $2, shelved_at = $3, revision = revision + 1
@@ -1069,16 +1069,21 @@ export async function createOperationsService({db, webOrigin, username, password
           if(!automatic)await tx.query(`INSERT INTO operations_shops (shop_key, seller_id, region, origin, name, bound_at)
             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
           [key, current.sellerId, current.region, current.origin, current.name, binding.bound_at]);
-          const shop = (await tx.query('SELECT ignored,started_at,auto_sync FROM operations_shops WHERE shop_key = $1 FOR UPDATE', [key])).rows[0];
+          const shop = (await tx.query(`SELECT ignored,started_at,finished_at,auto_sync,
+            sync_batch->>'autoId' AS started_by,sync_batch->>'expiresAt' AS manual_until,
+            metric_sync->'login'->'snapshot' AS refresh FROM operations_shops WHERE shop_key = $1 FOR UPDATE`, [key])).rows[0];
+          const refresh=automatic&&shop?.auto_sync?.loginRefresh&&shop.refresh&&shop.started_by!==input.autoId&&
+            !(shop.manual_until>stamp&&shop.finished_at==null);
           if(automatic){
             if(!liveAuto(shop?.auto_sync,input.autoId,deviceDigest,now(),'healthEnabled',current.bindingKey))return {skipped:'unbound'};
-            if(shop.started_at!=null && Number(shop.started_at)+HEALTH_SYNC_INTERVAL>stamp)
+            if(!refresh&&shop.started_at!=null && Number(shop.started_at)+HEALTH_SYNC_INTERVAL>stamp)
               return {skipped:'interval',nextSyncAt:Number(shop.started_at)+HEALTH_SYNC_INTERVAL};
           }else await linkSite(tx, current.bindingKey, key);
           if (shop.ignored) return {skipped: 'ignored'};
           // Keep the pre-upgrade interval until it expires. R4 has no grant on its clock rows.
           const cutoff = stamp - HEALTH_SYNC_INTERVAL;
-          if (input.force !== true) {
+          const force=automatic?!!refresh:input.force===true;
+          if (!force) {
             const legacy = await tx.query(`SELECT 1 FROM operations_sync_clocks
               WHERE shop_key = $1 AND device_id = $2 AND attempted_at > $3`, [key, device.id, cutoff]);
             if (legacy.rows.length) return {skipped: 'interval'};
@@ -1087,7 +1092,7 @@ export async function createOperationsService({db, webOrigin, username, password
             (device_id, binding_key, seller_id, region, attempted_at) VALUES ($1, $2, $3, $4, $5)
             ON CONFLICT (device_id, binding_key, seller_id, region) DO UPDATE SET attempted_at = EXCLUDED.attempted_at
             WHERE $6 OR operations_grant_clocks.attempted_at <= $7 RETURNING attempted_at`,
-          [device.id, current.bindingKey, current.sellerId, current.region, stamp, input.force === true, cutoff]);
+          [device.id, current.bindingKey, current.sellerId, current.region, stamp, force, cutoff]);
           if (!clock.rows.length) return {skipped: 'interval'};
           const batch = negotiated||input.batchSize===HEALTH_BATCH_SIZE ? {owner:deviceDigest,
             ...(input.batchSize===HEALTH_BATCH_SIZE?{batchId:token(16)}:{}),
@@ -1133,7 +1138,8 @@ export async function createOperationsService({db, webOrigin, username, password
             const incoming = split ? part.completed : cleanSnapshot(input, stamp);
             const snapshot = mergeOperationsSnapshot(shop.snapshot, incoming, {newerSequence:true});
             const final = split ? part.next : batch;
-            await tx.query('UPDATE operations_shops SET snapshot = $1, finished_at = $2, sync_batch = $4 WHERE shop_key = $3',
+            await tx.query(`UPDATE operations_shops SET snapshot = $1, finished_at = $2, sync_batch = $4,
+              metric_sync=metric_sync #- '{login,snapshot}' WHERE shop_key = $3`,
               [JSON.stringify(snapshot), stamp, key, final && JSON.stringify(final)]);
             if (penalty && incoming.violations.complete) fresh = snapshot;
           }

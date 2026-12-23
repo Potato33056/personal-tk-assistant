@@ -162,22 +162,29 @@ async function healthRead(bound,options,accountScope){
   return readShopHealth(options,bound.url,pageContext,bound.assertCurrent,readInPage,{accountScope});
 }
 async function bindOperationsSeller(page){
+  const origin=new URL(page.url).origin;
+  const assertPage=async()=>{
+    await page.assertCurrent();
+    if(page.tabId&&!await chrome.permissions.contains({origins:[origin+'/*']}))
+      throw Object.assign(scopeError('商家站点权限已撤销。'),{sellerPermission:true});
+  };
+  await assertPage();
   const identity=await readMerchantIdentity(page.url,parseSellerJson,{includeShopName:true});
   if(!identity.bindingKey)throw new Error('无法获取当前店铺授权身份，请在商家后台正常加载后重试。');
   const shop={sellerId:identity.sellerId,region:identity.region,origin:merchantApiOrigin(identity),name:identity.name,
     bindingKey:identity.bindingKey,sellerType:identity.sellerType};
   const assertCurrent=async()=>{
-    await page.assertCurrent();
+    await assertPage();
     const actual=await readMerchantIdentity(page.url,parseSellerJson,{includeShopName:true});
-    await page.assertCurrent();
+    await assertPage();
     if(actual.sellerId!==shop.sellerId||actual.region!==shop.region||merchantApiOrigin(actual)!==shop.origin||actual.bindingKey!==shop.bindingKey||
         (shop.sellerType && actual.sellerType && actual.sellerType!==shop.sellerType))throw scopeError('店铺或地区已切换。');
     if(actual.sellerType)shop.sellerType=actual.sellerType;
   };
-  await page.assertCurrent();
+  await assertPage();
   const explicit=new URL(page.url).searchParams.get('oec_seller_id');
   if(explicit&&explicit!==shop.sellerId)throw scopeError('当前页面和店铺身份不一致。');
-  return {...page,shop,assertCurrent,assertPage:page.assertCurrent};
+  return {...page,shop,assertCurrent,assertPage};
 }
 const isMerchant=url=>TKPagePolicy.resolve(url||'').canReadProducts;
 const operationsBridge=createOperationsBridge({

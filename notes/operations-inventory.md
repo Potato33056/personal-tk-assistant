@@ -1,5 +1,11 @@
 # TK 运营中心全量盘点与执行顺序
 
+<a id="ops-tabless-scheduling-1223"></a>
+
+## 2026-12-23 · 无商家页同步第二阶段
+
+[本地调度与授权](operations-same-account-handoff.md#ops-tabless-scheduling-1223)已覆盖登录首轮、分站核验、重复触发合并、断网补查和短任务优先。保持现有开关及普通成功间隔。未增加已交付功能计数。未读接入、其他模块的关页采集和真实环境验收另列。
+
 <a id="ops-deposit-type-receipt-1223"></a>
 
 ## 2026-12-23 · .39 店型补报（仅本地）
