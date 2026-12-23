@@ -179,7 +179,9 @@ test('tabless plugin login → merchant metrics → authenticated website, 0 →
         {oec_shop_id:shop.sellerId,unread_count:unread},{oec_shop_id:'46',unread_count:1}]}});
     }catch(error){errors.push(error);throw error;}
   });
+  const ordinary=[];
   const bridge=createOperationsBridge({chrome,now:()=>clock,readUnread:readCustomerUnread,
+    readMetric:async(_,group)=>{ordinary.push(group);throw new TypeError('offline');},
     discoverSellers:async()=>[],isMerchant:url=>url===pageOrigin,
     bindCachedSeller:async source=>({...source,shop,assertPage:source.assertCurrent})});
   await bridge({type:'OPERATIONS_LOGIN',origin,username,password:'simulated'},app);
@@ -196,6 +198,8 @@ test('tabless plugin login → merchant metrics → authenticated website, 0 →
     assert.equal(alarms.get(unreadAlarm).scheduledTime,clock+minute);
   };
   await check(0);
+  assert.deepEqual(ordinary,['identity','sps','growth','deposit','funds']);
+  ordinary.length=0;
   const notice=structuredClone(session.operationsAutoStatus);
   for(const count of [5,0]){
     clock+=minute;
@@ -207,6 +211,7 @@ test('tabless plugin login → merchant metrics → authenticated website, 0 →
     assert.deepEqual(session.operationsAutoStatus,notice);
   }
   assert.equal(metrics,3);
+  assert.deepEqual(ordinary,[]);
   assert.equal(events.filter(([path,task])=>path==='device/auto/start'&&!task).length,1);
   assert.equal(events.filter(([path,task])=>path==='device/auto/finish'&&task==='customerUnread').length,3);
   await bridge({type:'OPERATIONS_LOGOUT',accountOrigin:origin,accountUsername:username},app);

@@ -116,6 +116,7 @@ function withdrawals(value,balance,retained) {
 export const depositNote=shop=>isLocalShop(shop)?localDepositNote:
   shop.depositIssue==='seller_type'?'店铺类型待确认':'';
 export const depositFailure=shop=>shop.depositIssue==='denied'?'保证金权限不足':
+  shop.depositIssue==='subject'?'保证金账户主体未确认':
   shop.depositIssue==='request'?'保证金请求失败':'';
 
 function markerFor(shop) {

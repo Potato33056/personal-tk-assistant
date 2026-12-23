@@ -362,6 +362,27 @@ test('52, 61: a failed violation page sends only failure markers, never partial 
   assert.equal((await f.auto()).skipped, 'interval');
 });
 
+test('an interrupted violation list does not suppress an independent score or a multi-batch review list', async t => {
+  const f=fixture(t);
+  f.readResult=mixedRead(2,205);
+  f.readResult.readStatus.violations={complete:false,requestFailed:true,error:'违规列表第二页失败'};
+  f.start=()=>Response.json({sequence:1,batchSize:200,batchId:'partial'});
+  const chunks=[];
+  f.batch=body=>{
+    chunks.push(body);
+    return Response.json({received:body.part,saved:body.part===2});
+  };
+  const receipt=await f.manual();
+  assert.equal(receipt.saved,true);
+  assert.equal(receipt.recordCount,null);
+  assert.deepEqual(receipt.problems,['违规记录']);
+  assert.deepEqual(chunks.map(item=>item.snapshot.reviews.records.length),[200,5]);
+  assert.equal(chunks[0].snapshot.violations.records,null);
+  assert.equal(chunks[0].snapshot.violations.requestFailed,true);
+  assert.equal(chunks[0].snapshot.score.complete,true);
+  assert.equal(chunks[1].violationsCount,0);
+});
+
 test('44, 52, 61: preserve complete sections on optional failures and report only actual errors', async t => {
   const f = fixture(t);
   const status = {violations:{complete:true}, score:false, scoreError:'分数读取失败',

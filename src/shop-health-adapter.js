@@ -138,8 +138,8 @@ export async function collectShopReviews(request,{assertCurrent=async()=>{},now=
 const recentHealthReads = new Map();
 const healthReadLifetime = 30_000;
 
-function healthReadScope(accountScope, {bindingKey, sellerId, region, origin}) {
-  return JSON.stringify([accountScope, bindingKey, sellerId, region, origin]);
+function healthReadScope(accountScope, {bindingKey, sellerId, region, origin, sellerType}) {
+  return JSON.stringify([accountScope, bindingKey, sellerId, region, origin, sellerType]);
 }
 
 async function reuseHealthRead(key, load, {completion, verifyIdentity, now, accepts}) {
@@ -211,27 +211,41 @@ export async function readSummaryHealthPart(shop, kind, load, {accountScope, ver
   }
 }
 
-export async function readShopHealth(options={},pageUrl,pageContext,assertPage,readInPage,{readIdentity=readMerchantIdentity,now=Date.now,pace=shopHealthPacer(),accountScope=''}={}){
+export async function readShopHealth(options={},pageUrl,pageContext,assertPage,readInPage,{readIdentity=readMerchantIdentity,now=Date.now,pace=shopHealthPacer(),accountScope='',tabless=false}={}){
+  const expected=options.expected;
+  if(tabless&&!expected?.bindingKey)throw scopeError();
+  await assertPage();
   const merchant=await readIdentity(pageUrl,parseSellerJson,{includeShopName:true}),origin=merchantApiOrigin(merchant),source=new URL(pageUrl);
   const context={sellerId:merchant.sellerId,region:merchant.region,origin};
-  const expected=options.expected;
   if(source.searchParams.get('oec_seller_id')&&source.searchParams.get('oec_seller_id')!==context.sellerId||expected&&(expected.sellerId!==context.sellerId||expected.region!==context.region||expected.origin!==origin))throw scopeError();
   if (expected?.bindingKey && merchant.bindingKey !== expected.bindingKey) throw scopeError();
+  if (expected?.sellerType && merchant.sellerType && expected.sellerType !== merchant.sellerType) throw scopeError();
+  let sellerType=merchant.sellerType??expected?.sellerType;
   await assertPage();
-  const query=pageContext?.sellerId===context.sellerId&&[origin,source.origin].includes(pageContext.origin)?pageContext.query:{};
-  const startedAt=now(),warnings=[];
+  const query=!tabless&&pageContext?.sellerId===context.sellerId&&[origin,source.origin].includes(pageContext.origin)?pageContext.query:{};
+  const startedAt=now(),warnings=[],deniedParts=[];
   const assertCurrent=async()=>{await assertPage();};
   async function request(kind,paging={}){
     await assertCurrent();await pace();await assertCurrent();
+    // Without a pinned document a seller can change between two list pages.
+    if(tabless&&(paging.offset>0||paging.page>1))await verifyIdentity();
     const result=await readInPage(pageUrl,buildShopHealthRequest(context,kind,{...paging,now:startedAt,query}));
     await assertCurrent();
     if(result===null)throw scopeError();
     if(!result)throw new Error('商家页面未能完成'+labels[kind]+'请求，请重试。');
     let payload;try{payload=parseSellerJson(result.text);}catch{/* Verification headers also apply to HTML challenges. */}
     if(result.challenge||Number(payload?.code)===10000)throw Object.assign(new Error('请在商家后台完成人工验证，再重新读取店铺健康数据。'),{manualVerification:true});
-    if(Number(result.status)===429)throw rateLimitError();
+    if(Number(payload?.code)===429||isRateLimited({status:result.status,message:payload?.message}))throw rateLimitError();
+    if(Number(result.status)===401||Number(payload?.code)===401){
+      const message='商家登录已失效，请重新登录商家后台。';
+      throw Object.assign(new Error(message),{merchantDenied:true,merchantStatus:401,productReadMessage:message});
+    }
+    if(Number(result.status)===403||Number(payload?.code)===403){
+      if(kind==='violations'||kind==='score')deniedParts.push(kind);
+      throw new Error('无权读取'+labels[kind]+'（403）。');
+    }
     if(!result.ok)throw new Error('获取'+labels[kind]+'失败: HTTP '+result.status);
-    if(payload?.code!==0&&!(kind==='score'&&Number(payload?.code)===0))throw new Error(payload?.message||'获取'+labels[kind]+'失败');
+    if(![0,'0'].includes(payload?.code))throw new Error(payload?.message||'获取'+labels[kind]+'失败');
     if(kind==='violations'){
       if(!Array.isArray(payload?.data?.records))throw new Error('店铺违规记录响应缺少记录列表。');
       return normalizeViolationResponse(payload);
@@ -242,15 +256,17 @@ export async function readShopHealth(options={},pageUrl,pageContext,assertPage,r
     }
     return kind==='score'?normalizeHealthScore(payload):normalizeNegativeReviewStats(payload);
   }
-  const scope = healthReadScope(accountScope, {...context, bindingKey:merchant.bindingKey});
+  const scope = healthReadScope(accountScope, {...context, bindingKey:merchant.bindingKey, sellerType});
   async function verifyIdentity() {
     await assertCurrent();
     const current = await readIdentity(pageUrl, parseSellerJson, {includeShopName:true});
     await assertCurrent();
     if (current.sellerId !== context.sellerId || current.region !== context.region ||
-        merchantApiOrigin(current) !== origin || current.bindingKey !== merchant.bindingKey) {
+        merchantApiOrigin(current) !== origin || current.bindingKey !== merchant.bindingKey ||
+        (sellerType && current.sellerType && sellerType !== current.sellerType)) {
       throw scopeError();
     }
+    sellerType??=current.sellerType;
     return current;
   }
   let finishRead;
@@ -268,6 +284,9 @@ export async function readShopHealth(options={},pageUrl,pageContext,assertPage,r
     catch (error) {
       if (error?.scopeChanged || error?.manualVerification || error?.productReadMessage) throw error;
       if (isRateLimited(error)) {
+        // A bound sync must verify the seller before publishing anything.
+        // The verification itself would be another request after throttling.
+        if (expected?.bindingKey) throw rateLimitError();
         throttle = rateLimitError();
         skipReason = '商家平台限流';
       }
@@ -280,9 +299,9 @@ export async function readShopHealth(options={},pageUrl,pageContext,assertPage,r
     const violations = await reuseHealthRead('violations' + scope,
       () => collectShopViolations(paging => request('violations', paging), {assertCurrent}), owner);
     if (violations.error) warnings.push(violations.error);
-    // The violation list is required. A local reader may inspect earlier pages
-    // but a failed page stops collection and disqualifies the sync snapshot.
-    if (violations.requestFailed) skipReason = '违规记录读取失败';
+    // The standalone local inspector keeps its original primary-list behavior.
+    // A bound operations sync can preserve successful sections independently.
+    if (violations.requestFailed && !expected?.bindingKey) skipReason = '违规记录读取失败';
     await assertCurrent();
     const score = await optional('score', () => reuseHealthRead('score' + scope, () => request('score'), owner));
     await assertCurrent();
@@ -301,6 +320,7 @@ export async function readShopHealth(options={},pageUrl,pageContext,assertPage,r
     return {
       context, shop, warnings,
       readStatus:{
+        ...(deniedParts.length?{deniedParts}:{}),
         violations:pageStatus(violations), reviews:reviewStatus,
         score:Number.isFinite(score?.score), stats:stats !== null,
         scoreError:errors.score || '', statsError:errors.stats || '', rateLimited:Boolean(throttle)

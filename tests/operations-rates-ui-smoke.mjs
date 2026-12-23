@@ -213,7 +213,8 @@ try{
   assert.match(await rows.first().innerText(),/6,400\.25 墨西哥比索/);
   const pending={...shop('待定戊','1015',undefined,due('987')),depositIssue:'seller_type'};
   const issues={shops:[pending,{...shop('跨境己','1016',1,{failedAt:now}),depositIssue:'denied'},
-    {...shop('跨境庚','1017',1,{failedAt:now}),depositIssue:'request'}]};
+    {...shop('跨境庚','1017',1,{failedAt:now}),depositIssue:'request'},
+    {...shop('跨境辛','1018',1,{failedAt:now}),depositIssue:'subject'}]};
   for(const route of ['/tk/deposits','/tk/shops']){
     await open(issues,route);
     const list=route==='/tk/deposits'?rows:el('.web-records tbody tr');
@@ -223,20 +224,21 @@ try{
     assert.equal(await unknown.locator('[data-money-detail],[data-money-mark]').count(),0);
     assert.match(await list.filter({hasText:'跨境己'}).innerText(),/保证金权限不足/);
     assert.match(await list.filter({hasText:'跨境庚'}).innerText(),/保证金请求失败/);
+    assert.match(await list.filter({hasText:'跨境辛'}).innerText(),/保证金账户主体未确认/);
     if(route==='/tk/deposits'){
-      assert.deepEqual((await cards.allInnerTexts()).slice(0,2),['—','2']);
+      assert.deepEqual((await cards.allInnerTexts()).slice(0,2),['—','3']);
       await list.filter({hasText:'跨境己'}).locator('[data-money-detail]').click();
       await page.getByText('保证金权限不足，暂无可查看的记录。',{exact:true}).waitFor();
     }
   }
   await open(issues,'/tk');
   assert.equal(await el('.overview-tasks .money-due').count(),0);
-  assert.match(await el('.overview-sync').innerText(),/2 家最近读取失败或不完整/);
-  for(const reason of ['店铺类型待确认','保证金权限不足','保证金请求失败'])
+  assert.match(await el('.overview-sync').innerText(),/3 家最近读取失败或不完整/);
+  for(const reason of ['店铺类型待确认','保证金权限不足','保证金请求失败','保证金账户主体未确认'])
     assert.ok((await el('.money-home').innerText()).includes('1 家'+reason));
   await open(issues);
-  assert.equal(await rows.filter({hasText:'6,400.25 墨西哥比索'}).count(),3);
-  assert.doesNotMatch(await el('.money-stores').innerText(),/店铺类型待确认|保证金权限不足|保证金请求失败/);
+  assert.equal(await rows.filter({hasText:'6,400.25 墨西哥比索'}).count(),4);
+  assert.doesNotMatch(await el('.money-stores').innerText(),/店铺类型待确认|保证金权限不足|保证金请求失败|保证金账户主体未确认/);
   assert.deepEqual(errors,[]);
   console.log('PASS deposits: local, cross-border, unconfirmed, denied, failed, historical readings, totals, due alerts and unaffected funds');
 }finally{

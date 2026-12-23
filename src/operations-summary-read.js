@@ -92,7 +92,7 @@ function matchesSellerPage(page, region) {
   return (!match[1] || sameRegion(match[1])) && page.searchParams.getAll('shop_region').every(sameRegion);
 }
 
-function sourceContext({shop, tabId, documentId, url, sourceUrl, independent, pageContext}) {
+function sourceContext({shop, tabId, documentId, url, sourceUrl, independent, pageContext, tabless}) {
   let page, source;
   try {
     page = new URL(url);
@@ -101,12 +101,17 @@ function sourceContext({shop, tabId, documentId, url, sourceUrl, independent, pa
   const region = country(shop);
   const origins = [merchantApiOrigin({region, local: true}), merchantApiOrigin({region, local: false})];
   const sellerHosts = /^(?:seller[.-][a-z0-9-]+\.tiktok\.com|seller(?:[.-][a-z0-9-]+)?\.tiktokshopglobalselling\.com|seller-id\.tokopedia\.com)$/;
-  if (!Number.isInteger(tabId) || !shop.bindingKey || !/^\d+$/.test(shop.sellerId) ||
+  // A missing or stale document must never fall back to a background read.
+  if (tabless === true) {
+    if (independent !== true || tabId != null || documentId != null || sourceUrl != null || pageContext != null ||
+        (url !== page.origin && url !== page.origin + '/')) throw changed();
+  } else if (!Number.isInteger(tabId)) throw changed();
+  if (!shop.bindingKey || !/^\d+$/.test(shop.sellerId) ||
       page.protocol !== 'https:' || page.port || page.username || page.password ||
       page.searchParams.getAll('oec_seller_id').some(id => id !== shop.sellerId) ||
       !origins.includes(shop.origin)) throw changed();
   if (independent === true) {
-    if (tabId <= 0 || typeof documentId !== 'string' || !documentId.trim() ||
+    if ((tabless !== true && (tabId <= 0 || typeof documentId !== 'string' || !documentId.trim())) ||
         !matchesSellerPage(page, region) || /^\/affiliate(?:\/|$)/i.test(page.pathname) ||
         ['seller_id','shop_id'].some(key => page.searchParams.getAll(key).some(id => id !== shop.sellerId)) ||
         (pageContext != null && (pageContext.sellerId !== shop.sellerId ||
@@ -128,34 +133,36 @@ function sourceContext({shop, tabId, documentId, url, sourceUrl, independent, pa
   return {page, query};
 }
 
-// Serialized by chrome.scripting. Keep it self-contained and pin both sides of
-// the read to the original document. Requests are built by the worker only.
-async function fetchMetricInPage(pageUrl, request) {
-  if (location.href !== pageUrl) return null;
+// Serialized for a pinned document, or called directly by the worker. Only
+// the worker builds requests. Never return the account profile to the caller.
+async function fetchMetric(pageUrl, request, parse = JSON.parse) {
+  const inPage = pageUrl !== null;
+  if (inPage && location.href !== pageUrl) return null;
   const passport = request.kind === 'passport';
-  // Keep the passport response inside the merchant document. Never return the
-  // account profile, tokens or details to a content script or to our service.
   const subject = data => {
+    if (!inPage && data?.user_id_str && data.user_id != null && data.user_id_str !== String(data.user_id)) return '';
     const id = data?.user_id_str || data?.user_id;
     return typeof id === 'string' || Number.isSafeInteger(id) ? String(id) : '';
   };
-  if (passport && window.__SELLER_PASSPORT_ACCOUNT_INFO_RES__) {
+  if (inPage && passport && window.__SELLER_PASSPORT_ACCOUNT_INFO_RES__) {
     const profile = await window.__SELLER_PASSPORT_ACCOUNT_INFO_RES__;
     return location.href === pageUrl ? {ok:true, status:200, subject:subject(profile)} : null;
   }
   const response = await fetch(request.url, {
     method: request.method, credentials: 'include', redirect: 'error', headers: request.headers,
     ...(request.body ? {body:request.body} : {}),
-    signal: AbortSignal.timeout(request.timeout)
+    ...(!inPage ? {cache:'no-store', referrerPolicy:'no-referrer'} : {}),
+    signal: AbortSignal.timeout(inPage ? request.timeout : Math.min(request.timeout ?? 25000, 25000))
   });
   const text = await response.text();
-  if (location.href !== pageUrl) return null;
+  if (inPage && location.href !== pageUrl) return null;
   const challenge = !!(response.headers.get('bdturing-verify') || response.headers.get('x-vc-bdturing-parameters'));
   const meta = {ok:response.ok, status:response.status, challenge};
   if (!passport) return {...meta, text};
   let payload;
-  try { payload = JSON.parse(text); } catch { /* Never include raw page text in the error. */ }
-  const success = [0,'0'].includes(payload?.code) || payload?.message === 'success';
+  try { payload = parse(text); } catch { /* Never include raw page text in the error. */ }
+  if (meta.ok && [401,403].includes(Number(payload?.code))) return {...meta, ok:false, status:Number(payload.code)};
+  const success = [0,'0'].includes(payload?.code) || (payload?.code == null && payload?.message === 'success');
   const rateLimited = Number(payload?.code) === 429 ||
     /\b429\b|rate.?limit|too many requests|请求(过于|太)频繁|访问频繁/i.test(String(payload?.message || ''));
   return {...meta, challenge:challenge || Number(payload?.code) === 10000, rateLimited,
@@ -173,9 +180,10 @@ function checkedPayload(response, independent) {
   if (response.rateLimited || Number(payload?.code) === 429 || isRateLimited({status:response.status, message:payload?.message})) {
     throw Object.assign(new Error('商家平台请求过于频繁。'), {rateLimited: true});
   }
-  if (independent && [401, 403].includes(response.status)) {
-    const message = '商家后台拒绝读取店铺指标（HTTP ' + response.status + '）。';
-    throw Object.assign(new Error(message), {merchantDenied:true, merchantStatus:response.status, productReadMessage:message});
+  const status = response.ok ? Number(payload?.code) : response.status;
+  if (independent && [401, 403].includes(status)) {
+    const message = '商家后台拒绝读取店铺指标（' + status + '）。';
+    throw Object.assign(new Error(message), {merchantDenied:true, merchantStatus:status, productReadMessage:message});
   }
   if (!response.ok) throw new Error('店铺指标 HTTP ' + response.status);
   successfulData(payload);
@@ -188,6 +196,7 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
   const {shop, tabId, url, assertCurrent, assertPage = assertCurrent} = bound;
   const {page, query} = sourceContext(bound);
   const independent = bound.independent === true;
+  const tabless = bound.tabless === true;
   if (financial && independent) {
     const allowed = group === 'deposit' ? ['deposit','deposit_flows','deposit_refunds'] : ['statement','payouts'];
     if (parts === undefined) parts = allowed;
@@ -199,9 +208,10 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
   const health = group === 'health' || group === 'violations';
   let documentId = bound.documentId;
   async function execute(pageUrl, request) {
+    if (tabless) return fetchMetric(null, request, parseSellerJson);
     const [frame] = await chrome.scripting.executeScript({
       target: {tabId, ...(documentId ? {documentIds: [documentId]} : {frameIds: [0]})},
-      world: 'MAIN', func: health ? fetchShopHealthRequestInPage : fetchMetricInPage, args: [pageUrl, request]
+      world: 'MAIN', func: health ? fetchShopHealthRequestInPage : fetchMetric, args: [pageUrl, request]
     });
     if (!frame || frame.frameId !== 0 || (documentId && documentId !== frame.documentId)) throw changed();
     documentId = frame.documentId;
@@ -209,6 +219,9 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
   }
   async function request(params = {}, path = paths[group], body) {
     await pace();
+    // Recheck the live seller between batches, including the transition from
+    // statement totals to the first payout page.
+    if (tabless && (params.page || params.offset || path?.includes('/payout/') || body?.pagination)) await assertCurrent();
     await assertPage();
     let spec;
     if (health) {
@@ -225,7 +238,7 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
         headers: passport ? {} : {accept: 'application/json, text/plain, */*', 'agw-js-conv': 'str',
           'x-tt-oec-region': country(shop), ...(body ? {'content-type':'application/json'} : {})}};
     }
-    const response = await (readInPage || execute)(url, spec);
+    const response = await (tabless ? execute : readInPage || execute)(url, spec);
     // A response from the pinned document can already prove a failure. Classify
     // it before a newer first page cancels delivery, so that the original site
     // still observes its retry time. No response is not evidence of a throttle.
@@ -255,15 +268,29 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
   if (financial) {
     const {seller} = (await request({}, paths.identity)).data;
     if (String(seller?.seller_id) !== shop.sellerId || seller.shop_region !== country(shop)) throw changed();
+    let subject;
+    async function passport() {
+      const id = await request({aid:query.get('aid') || '6556', language:'en', get_info_type:'2'}, '/passport/account/info/v2/');
+      if (tabless) {
+        if (typeof id !== 'string' || !/^[1-9]\d*$/.test(id))
+          throw Object.assign(new Error('保证金账户主体未确认。'), {depositIssue:'subject'});
+        if (subject && subject !== id) throw changed();
+        subject = id;
+      }
+      return id;
+    }
     const context = {saleType:checkedType(seller), sellerId:shop.sellerId, region:country(shop), now, payoutRateChars:bound.payoutRateChars,
       parts:independent ? parts : undefined,
       elapsed:() => Date.now() - started,
       request:async (path, params, body) => (await request(params, path, body)).data,
-      passport:() => request({aid:query.get('aid') || '6556', language:'en', get_info_type:'2'}, '/passport/account/info/v2/')};
+      passport};
     try {
       value = await (group === 'deposit' ? readDeposit(context) : readFunds(context));
+      if (subject) await passport();
     } catch (error) {
-      // A challenge stops merchant traffic. Only check the pinned tab locally.
+      // A challenge prevents the final identity check. Without a pinned
+      // document the interrupted group cannot be attributed to this seller.
+      if (tabless && error.partialValue) delete error.partialValue;
       if (error.partialValue) await assertPage();
       throw error;
     }
@@ -300,7 +327,8 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
     };
     const result = await readSummaryHealthPart(shop, 'violations',
       () => collectShopViolations(readPage, {assertCurrent: assertPage}), owner);
-    if (!result.complete || !result.records || result.total !== result.records.length) {
+    if (!result.complete || !result.records || result.total !== result.records.length ||
+        (tabless && result.records.some(item => !item.label_code))) {
       throw new Error(result.error || '违规记录未读全，保留上次结果。');
     }
     return {review_cases: result.records

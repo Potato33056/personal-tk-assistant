@@ -183,7 +183,8 @@ export function operationsSnapshot({shop, readStatus, finishedAt}) {
   return {
     observedAt: finishedAt,
     ...(Object.hasOwn(shop, 'shop_status') ? {shop_status: [2, 3].includes(shop.shop_status) ? shop.shop_status : null} : {}),
-    violations: {records: shop.recent_records?.map(violationSnapshot) ?? null, ...pick(readStatus.violations, readFields)},
+    violations: {records: readStatus.violations.requestFailed ? null : shop.recent_records?.map(violationSnapshot) ?? null,
+      ...pick(readStatus.violations, readFields)},
     // Failed review pages are inspectable locally, but never sync a subset as the latest reviews.
     reviews: {records: readStatus.reviews.requestFailed ? null : sharedReviewRecords(shop.recent_negative_reviews),
       ...pick(readStatus.reviews, readFields), ...counts},

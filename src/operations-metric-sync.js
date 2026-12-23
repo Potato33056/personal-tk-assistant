@@ -5,7 +5,7 @@ import {readSellerPageQuery} from './product-adapter.js';
 import {isRateLimited,shopHealthPacer} from './shop-health-adapter.js';
 
 const financial={deposit:['deposit','deposit_flows','deposit_refunds'],funds:['statement','payouts']};
-const depositIssues={seller_type:'depositUnknown',denied:'depositDenied',request:'depositRequest'};
+const depositIssues={seller_type:'depositUnknown',subject:'depositSubject',denied:'depositDenied',request:'depositRequest'};
 export const merchantPause=error=>error.manualVerification||error.merchantStatus===401?'blocked':
   isRateLimited(error)?'limited':error.merchantStatus===403?'denied':undefined;
 
@@ -43,18 +43,21 @@ export function metricJob({chrome,request,connection,bound,now,read=readShopMetr
       return false;
     }
   }
-  // Receipt lookup only needs verified ownership, not a live merchant document.
-  if(!Number.isInteger(tabId)||tabId<=0||!documentId)return {reconcile};
+  const tabless=bound.tabless===true&&tabId==null&&documentId==null;
+  if(!tabless&&(!Number.isInteger(tabId)||tabId<=0||!documentId))return {reconcile};
   async function run(grant,snapshot,updates){
     const {metricDue,metricSequence,autoId,financeVersion,payoutRateChars}=grant;
     const save=summaryWriter(local,send,scope,pendingKey,metricSequence,autoId);
     const pace=shopHealthPacer();
     await bound.assertPage();
-    const [page]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
-      world:'MAIN',func:readSellerPageQuery,args:[url]});
-    if(page?.documentId!==documentId||page.frameId!==0)return 'changed';
-    const source={...bound,independent:true,payoutRateChars,pageContext:page.result,
+    const source={...bound,independent:true,payoutRateChars,
       onSellerType:type=>{shop.sellerType=type;}};
+    if(!tabless){
+      const [page]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
+        world:'MAIN',func:readSellerPageQuery,args:[url]});
+      if(page?.documentId!==documentId||page.frameId!==0)return 'changed';
+      source.pageContext=page.result;
+    }
     let status='metrics',depositNotice;
     for(const group of groups){
       const deposit=group==='deposit';
@@ -67,8 +70,13 @@ export function metricJob({chrome,request,connection,bound,now,read=readShopMetr
       const observedAt=cached?snapshot.observedAt:now();
       let value,retry,issue;
       try{
-        if(cached)await bound.assertCurrent();
-        if(!deposit||!isLocalShop(shop))value=cached||await read(source,group,{pace,accountScope:connection.credential,financeVersion,now,parts});
+        if(snapshot?.deniedParts?.includes(group==='health'?'score':group))retry='denied';
+        else if(cached){
+          await bound.assertCurrent();
+          value=cached;
+        }else if(!deposit||!isLocalShop(shop)){
+          value=await read(source,group,{pace,accountScope:connection.credential,financeVersion,now,parts});
+        }
       }catch(error){
         if(error.scopeChanged)throw error;
         retry=merchantPause(error);
@@ -76,16 +84,20 @@ export function metricJob({chrome,request,connection,bound,now,read=readShopMetr
         value=error.partialValue;
         if(deposit&&!value){
           if(error.depositIssue==='seller_type')issue='seller_type';
+          else if(error.depositIssue==='subject'&&!retry)issue='subject';
           else if(retry==='denied')issue='denied';
           else if(!retry)issue='request';
         }
+        if(tabless&&!retry)await bound.assertCurrent();
       }
       const sellerType=shop.sellerType!==reportedType?shop.sellerType:undefined;
       const localDeposit=deposit&&isLocalShop(shop);
+      if(localDeposit)issue=undefined;
       const failed=!value||!Object.keys(value).length;
       const result=localDeposit||issue==='seller_type'?{}:failed?{failed:true}:{value};
+      const depositIssue=issue==='subject'&&grant.depositSubjectVersion!==1?'request':issue;
       const reply=await save({group,observedAt,...result,...(sellerType?{sellerType}:{}),
-        ...(issue?{depositIssue:issue}:{}),...(retry?{retry}:{})});
+        ...(depositIssue?{depositIssue}:{}),...(retry?{retry}:{})});
       if(retry==='limited'||retry==='blocked')return retry;
       if(!reply?.saved)return reply?.saved===false?'changed':'unconfirmed';
       if(sellerType){

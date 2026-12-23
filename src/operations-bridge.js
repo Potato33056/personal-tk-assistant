@@ -365,7 +365,9 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         const prior=merchants.get(url);
         const assertCurrent=async()=>{
           assertCurrentSession(connection,await storedSession());
-          if(!legacy&&!await chrome.permissions.contains({origins:[url+'/*']}))
+          const origins=[url+'/*'];
+          if(shop&&shop.origin!==url)origins.push(shop.origin+'/*');
+          if(!legacy&&!await chrome.permissions.contains({origins}))
             throw Object.assign(new Error('商家站点权限已撤销。'),{sellerPermission:true,scopeChanged:true});
           if(shop&&(merchants.get(url)!==shop||!(await readHints()).some(h=>h.account===account&&h.pageOrigin===url&&sameSite(shop,h.shop))))
             throw Object.assign(new Error('定时检查的店铺身份已变更。'),{scopeChanged:true});
@@ -382,7 +384,9 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         }else{
           if(!candidates.length)await rememberSeller(connection,url,bound.shop,()=>true);
           await assertCurrent();
-          sites.push(bound);
+          // Only this verified path can run without a merchant document. A lost
+          // tab during an ordinary read must never become a background grant.
+          sites.push(legacy?bound:{...bound,tabless:true});
         }
       }catch(error){await failed(error);}
       if(legacy)break;
@@ -458,14 +462,16 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         ticket.batchId = start.batchId;
       }
       assertCurrentSession(connection, await storedSession());
-      let snapshot, rateLimited;
+      let snapshot, rateLimited, deniedParts;
       try {
         // Reserve the interval before the first request, including failed attempts.
         await local.set({[clockKey]: {lastSentAt: clock?.lastSentAt || 0, nextSyncAt}});
         const result = await readHealth(bound, {expected: bound.shop}, connection.credential);
         await bound.assertCurrent();
-        const main = result.readStatus.violations;
-        if (main.requestFailed) throw Object.assign(new Error(main.error || '违规记录读取失败。'),{rateLimited:result.readStatus.rateLimited});
+        const {violations:main,score,reviews,stats} = result.readStatus;
+        deniedParts = result.readStatus.deniedParts;
+        if (main.requestFailed && !score && !stats && !reviews?.complete && !deniedParts?.length)
+          throw Object.assign(new Error(main.error || '违规记录读取失败。'),{rateLimited:result.readStatus.rateLimited});
         rateLimited = result.readStatus.rateLimited;
         snapshot = operationsSnapshot(result);
       } catch (error) {
@@ -494,7 +500,9 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
         if(!result)throw error;
       }
       if (result.saved === true) await local.set({[clockKey]: {lastSentAt: now(), nextSyncAt}});
-      if(result.saved===true)onSnapshot?.(snapshot);
+      // The summary uses the same merchant endpoints. A denial is local to
+      // this round, never part of the stored snapshot or the upload.
+      if(result.saved===true)onSnapshot?.(deniedParts?{...snapshot,deniedParts}:snapshot);
       if(result.penaltySample&&result.saved===true&&!rateLimited) {
         // Receipt for this primary read is final. An optional fixture
         // lookup cannot fail or replay the primary sync.

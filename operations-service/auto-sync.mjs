@@ -94,7 +94,8 @@ function metricWindow(input,state,healthAllowed,at,due,login) {
     if(!next||next<=at||(login?.metrics.includes(part)&&!clock.failures&&!clock.denied))metricDue.push(part);
     else due.nextSyncAt=Math.min(due.nextSyncAt??Infinity,next);
   }
-  return {metricVersion:1,metricDue,...(input.financeVersion===1?{financeVersion:1,payoutRateChars:32}:{})};
+  return {metricVersion:1,metricDue,...(input.financeVersion===1?{financeVersion:1,payoutRateChars:32,
+    ...(input.depositSubjectVersion===1?{depositSubjectVersion:1}:{})}:{})};
 }
 
 export function pauseMetrics(state,retry,at) {

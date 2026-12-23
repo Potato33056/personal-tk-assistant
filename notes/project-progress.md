@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-23 · 无商家页自动同步第四阶段完成本地模拟。** 第三阶段已提交 `1930ac4`。登录后可在后台采集[健康、摘要和财务](operations-same-account-handoff.md#ops-tabless-finance-1223)。[验收记录](ui-acceptance-checklist.md#ops-tabless-finance-1223)单列模拟范围与未实测项目。第五阶段继续商品目录和经营。
+
 **2026-12-23 · 无商家页自动同步第三阶段完成本地模拟。** 第二阶段已提交 `9357a55`。客户未读数已接入独立调度、[大盘提醒与店铺筛选](operations-same-account-handoff.md#ops-unread-local-1223)，见[验收结果和限制](ui-acceptance-checklist.md#ops-unread-local-1223)。第四阶段再处理健康、摘要与财务。
 
 **2026-12-23 · 无商家页自动同步第二阶段已完成本地模拟。** 登录首轮、同店多配置协调、关页验店、回执恢复和短任务优先已通过[本地验收](ui-acceptance-checklist.md#ops-tabless-scheduling-1223)。[交接与后续范围](operations-same-account-handoff.md#ops-tabless-scheduling-1223)。线上和交付扩展仍为 .40。

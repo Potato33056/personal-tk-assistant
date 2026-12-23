@@ -160,7 +160,7 @@ async function healthRead(bound,options,accountScope){
     const [execution]=await chrome.scripting.executeScript({target:healthTarget(bound),world:'MAIN',func:fetchShopHealthRequestInPage,args});
     return execution?.result;
   };
-  return readShopHealth(options,bound.url,pageContext,bound.assertCurrent,readInPage,{accountScope});
+  return readShopHealth(options,bound.url,pageContext,bound.assertCurrent,readInPage,{accountScope,tabless:bound.tabless===true});
 }
 async function bindOperationsSeller(page){
   const origin=new URL(page.url).origin;

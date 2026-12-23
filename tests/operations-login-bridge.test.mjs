@@ -4,6 +4,8 @@ import {createRequire} from 'node:module';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createOperationsBridge} from '../src/operations-bridge.js';
 import {autoStatusKey,dueAlarm} from '../src/operations-auto-sync.js';
+import {readShopMetric} from '../src/operations-summary-read.js';
+import {readShopHealth,fetchShopHealthRequestInPage} from '../src/shop-health-adapter.js';
 
 const origin='https://operations.invalid', username='local-fixture', now=Date.UTC(2026,11,15);
 const app={url:'chrome-extension://'+'a'.repeat(32)+'/app.html'};
@@ -45,7 +47,8 @@ function profile(t){
       if(f.actual.get(source.url)!==shop)throw changed();
     }};
   };
-  f.restart=()=>createOperationsBridge({chrome,now:()=>now,isMerchant:url=>[th.origin,sg.origin].includes(url),
+  f.time=now;
+  f.restart=()=>createOperationsBridge({chrome,now:()=>f.time,isMerchant:url=>f.actual.has(url)||[th.origin,sg.origin].includes(url),
     discoverSellers:async()=>f.pages,
     bindSeller:async sender=>{
       const p=f.pages.find(item=>item.sender===sender);
@@ -54,15 +57,22 @@ function profile(t){
         assertCurrent:async()=>{if(!f.pages.includes(p))throw changed();}});
     },
     bindCachedSeller:async source=>{probes.push(source.url);return verify(source);},
-    readHealth:async bound=>{
+    readMetric:f.readMetric??(async({shop},group)=>({
+      identity:{shop_name:shop.name,shop_status:2},sps:{sps_score:4},growth:{order_limit:0,novice_status:2},
+      deposit:{deposit_account:{opened:false},deposit_balance:'0',deposit_flows:[],deposit_refunds:[]},
+      funds:{funds:{statement:{currency:'THB',settled_amount:'80.0000',adjustment_amount:'5.0000',
+        paid_amount:'0.0000',unsettled_amount:'20.0000'},payouts:[],payouts_since:now-1}}
+    })[group]),
+    readHealth:f.readHealth??(async bound=>{
       reads.push(bound.shop.sellerId);
       await f.duringRead?.();
       return {finishedAt:now,shop:{recent_records:[],recent_negative_reviews:[],health_score:238,
         negative_review_stats:{total_rate:0},review_count:0,neutral_review_count:0,positive_review_count:0},
         readStatus:{violations:{complete:true,total:0},reviews:{complete:true,total:0},score:true,stats:true}};
-    }
+    })
   });
   t.mock.method(globalThis,'fetch',async(address,options)=>{
+    if(f.merchant&&new URL(address).origin!==origin)return f.merchant(new URL(address),options);
     const route=address.split('/device/')[1],body=options.body&&JSON.parse(options.body);
     calls.push({route,body});
     assert.equal(address,origin+'/api/v1/device/'+route);
@@ -89,6 +99,8 @@ test('login migrates a .40 seller hint and checks the current merchant without a
   assert.deepEqual(f.calls.map(c=>c.route),['login','auto/start']);
   assert.equal(f.starts()[0].shop.sellerId,th.sellerId);
   assert.equal(f.starts()[0].loginRefresh,true);
+  assert.equal(f.starts()[0].metricVersion,1);
+  assert.equal(f.starts()[0].financeVersion,1);
   assert.deepEqual(f.reads,[]);
   assert.doesNotMatch(JSON.stringify(f.session),/first-device|simulated/);
 });
@@ -300,7 +312,7 @@ try{requireService.resolve('pg');requireService.resolve('@electric-sql/pglite');
 catch(error){if(error.code!=='MODULE_NOT_FOUND')throw error;skip='Requires operations-service dependencies';}
 test('in-memory service refreshes after tabless logout and re-login while duplicate events keep the healthy interval',{skip},async t=>{
   const {fixture}=await import('../operations-service/acceptance-fixture.mjs');
-  const service=await fixture(t,{fixtureMode:false}),owner=await service.device();
+  const service=await fixture(t,{fixtureMode:false,now:()=>now}),owner=await service.device();
   await service.request('device/health',owner,{enabled:true});
   await service.request('device/shops/bind',owner,{shop:th});
   const f=profile(t),errors=[];
@@ -325,4 +337,107 @@ test('in-memory service refreshes after tabless logout and re-login while duplic
     assert.equal(f.starts().filter(c=>c.loginRefresh).length,i);
   }
   assert.equal((await service.request('device/overview',owner)).data.shops[0].snapshot.score.value,238);
+});
+
+test('no seller tabs: login reads healthy parts, then retries only missing deposit and statement', {skip},async t=>{
+  // The real health transport only accepts an absent page in a service worker.
+  globalThis.ServiceWorkerGlobalScope=class {static [Symbol.hasInstance](scope){return scope===globalThis;}};
+  t.after(()=>{delete globalThis.ServiceWorkerGlobalScope;});
+  const f=profile(t),pageOrigin='https://seller.tiktokshopglobalselling.com';
+  const shop={...th,bindingKey:'781TH',origin:'https://api16-normal-sg.tiktokshopglobalselling.com',sellerType:1};
+  const {fixture}=await import('../operations-service/acceptance-fixture.mjs');
+  const service=await fixture(t,{fixtureMode:false,now:()=>f.time});
+  const owner=await service.device(),web=await service.website(),errors=[],requests=[];
+  const current=async()=>(await service.request('overview',web)).data.shops[0];
+  await service.request('device/health',owner,{enabled:true});
+  await service.request('device/shops/bind',owner,{shop});
+  f.local.operationsObservedSeller={account:JSON.stringify([origin,username]),pageOrigin,shop};
+  f.actual.set(pageOrigin,shop);
+  f.reply=async(route,body,authorization)=>{
+    try{
+      if(route==='login')return {username,credential:owner.authorization.slice(7),autoSyncVersion:1};
+      return (await service.request('device/'+route,{authorization},body)).data;
+    }catch(error){errors.push(error);throw error;}
+  };
+  f.readMetric=(bound,group,options)=>readShopMetric(bound,group,{...options,pace:async()=>{}});
+  f.readHealth=(bound,options,accountScope)=>readShopHealth(options,bound.url,null,bound.assertPage,
+    (_,spec)=>fetchShopHealthRequestInPage('',spec),{accountScope,tabless:bound.tabless,now:()=>f.time,pace:async()=>{}});
+  const money=amount=>({amount,currency:'THB'}),subject='9007199254740993312';
+  let complete=false;
+  f.merchant=(url,options)=>{
+    const {origin:host,pathname:path,searchParams:params}=url;
+    const ok=data=>Response.json({code:0,data});
+    try{
+      requests.push(path);
+      assert.equal(options.credentials,'include');
+      if(path.endsWith('/common/get')){
+        assert.ok([pageOrigin,shop.origin].includes(host));
+        return ok({seller:{seller_id:shop.sellerId,shop_region:'TH',seller_type:1,shop_name:shop.name,shop_status:2},
+          global_seller:{global_seller_id:'781',base_region:'TH'}});
+      }
+      if(path==='/passport/account/info/v2/'){
+        assert.equal(host,pageOrigin);
+        return ok(complete?{user_id_str:subject,email:'not-for-upload'}:{});
+      }
+      assert.equal(host,shop.origin);
+      if(path.endsWith('/violation/records/list'))return new Response('denied',{status:403});
+      if(path.endsWith('/ahr/score'))return ok({score:231});
+      if(path.endsWith('/biz_backend/list'))return ok({total:0,list:[]});
+      if(path.endsWith('/negative/review/stats'))return ok({segments:[{timed_stats:[{stats:{negative_review_core_total_rate:0}}]}]});
+      if(path.endsWith('/score-overview'))return ok({overview:{score:4,version:{switchStage:1}}});
+      if(path.endsWith('/novice/record/get'))return ok({ShopNoviceModel:{ShopId:shop.sellerId,CountryCode:'TH',NoviceStatus:1},OrderLimit:0});
+      if(path.endsWith('/governance_margin/account/get')){
+        assert.equal(params.get('shop_id'),subject);
+        return ok({opened:false});
+      }
+      if(path.endsWith('/statement/order/list')){
+        if(params.get('tradeType')==='1')return ok({sum_settlement_amount:money('53')});
+        return ok(complete?{sum_settlement_amount:money('-2')}:{});
+      }
+      if(path.endsWith('/statement/list/detail'))return ok({sum_payable_amount:money('31')});
+      if(path.endsWith('/statement/stat/info'))return ok({to_settle_amount_stat:{amount:money('6')}});
+      if(path.endsWith('/payout/seller/payment/list'))return ok({payment_records:[]});
+      assert.fail(path);
+    }catch(error){errors.push(error);throw error;}
+  };
+  f.send=f.restart();
+  await f.send(login,app);
+  const message=await f.done();
+  assert.deepEqual(errors,[]);
+  assert.match(message,/保证金账户主体/);
+  assert.match(message,/资金未读全/);
+  assert.equal(requests.filter(path=>path.endsWith('/violation/records/list')).length,1);
+  assert.ok(!requests.some(path=>path.endsWith('/governance_margin/account/get')));
+  const first=await current();
+  assert.equal(first.snapshot.score.value,231);
+  assert.equal(first.snapshot.reviews.attempt,'complete');
+  assert.equal(first.snapshot.violations.attempt,'failed');
+  assert.equal(first.depositIssue,'subject');
+  assert.equal(first.summary.growth.value.order_limit,0);
+  assert.equal(first.summary.sps.value.sps_score,4);
+  assert.equal(first.summary.funds.value.funds.statement_issue,'adjustment_missing');
+  assert.deepEqual(first.summary.funds.value.funds.payouts,[]);
+  assert.equal(f.alarms.get(dueAlarm).scheduledTime,now+300000);
+  complete=true;
+  f.time+=300000;
+  f.alarms.delete(dueAlarm);
+  requests.length=0;
+  await f.alarm({name:dueAlarm});
+  assert.deepEqual(errors,[]);
+  assert.equal(requests.filter(path=>path.endsWith('/statement/order/list')).length,2);
+  assert.equal(requests.filter(path=>path.endsWith('/governance_margin/account/get')).length,1);
+  assert.ok(!requests.some(path=>/payout|violation|novice|score|reviews?/.test(path)));
+  const last=await current();
+  assert.equal(last.depositIssue,undefined);
+  assert.equal(last.summary.deposit.value.deposit_account.opened,false);
+  assert.equal(last.summary.funds.value.funds.statement.adjustment_amount,'-2.0000');
+  assert.equal(last.summary.growth.observedAt,first.summary.growth.observedAt);
+  assert.doesNotMatch(JSON.stringify([f.calls,f.local,last]),new RegExp(subject+'|not-for-upload|deniedParts'));
+  f.revoked=shop.origin;
+  requests.length=0;
+  const starts=f.starts().length;
+  await f.alarm({name:dueAlarm});
+  assert.equal(f.starts().length,starts);
+  assert.deepEqual(requests,[]);
+  assert.match(f.session[autoStatusKey].message,/商家站点访问权限/);
 });

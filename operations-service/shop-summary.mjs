@@ -5,6 +5,7 @@ import {cleanFinance, mergeFinance} from './finance-summary.mjs';
 import {applySellerType,liveAuto,pauseMetrics} from './auto-sync.mjs';
 
 const groups = new Set(['count', 'identity', 'sps', 'growth', 'deposit', 'funds', 'health', 'violations']);
+export const depositIssues = ['seller_type','denied','request','subject'];
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const timestamp = value => Number.isSafeInteger(value) && value > 0 && Number.isFinite(new Date(value).getTime());
 
@@ -122,7 +123,8 @@ export async function finishShopSummary(tx, input, deviceDigest, now, fixtureMod
   if((sellerType!==undefined||depositIssue!==undefined)&&input.autoId===undefined)invalid();
   if(sellerType!==undefined&&![1,2].includes(sellerType))invalid();
   if(depositIssue!==undefined){
-    if(group!=='deposit'||!['seller_type','denied','request'].includes(depositIssue))invalid();
+    if(group!=='deposit'||!depositIssues.includes(depositIssue))invalid();
+    if(depositIssue==='subject'&&input.retry!==undefined)invalid();
     if(depositIssue==='seller_type'?sellerType!==undefined:!failed)invalid();
   }
   const typeOnly=group==='deposit'&&(sellerType===2||depositIssue==='seller_type');
@@ -227,7 +229,8 @@ async function finishMetric(tx,input,deviceDigest,now,fixtureMode,typeOnly){
   if(!request||sequence!==request.sequence||request.deviceDigest!==deviceDigest||
     !liveAuto(lease,autoId,deviceDigest,at,'metricEnabled',request.bindingKey)||
     ((group==='health'||group==='violations')&&(!lease.healthAllowed||site.ignored))||
-    (financial[group]&&lease.financeVersion!==1))return {saved:false};
+    (financial[group]&&lease.financeVersion!==1)||
+    (depositIssue==='subject'&&lease.depositSubjectVersion!==1))return {saved:false};
   const parts=(financial[group]??[group]).filter(part=>lease.metricDue.includes(part));
   if(!parts.length)return {saved:false};
   let value=input.value===undefined?undefined:cleanShopSummary(group,input.value,fixtureMode,true);

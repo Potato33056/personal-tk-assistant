@@ -13,7 +13,8 @@ const labels={
   shelved:'店铺已搁置',ignored:'已忽略健康统计',disabled:'自动同步未开启',
   busy:'同店正在同步',interval:'尚未到同步时间',unconfirmed:'上传结果待核对',
   blocked:'请在商家后台完成验证',limited:'平台限流，已暂停',failed:'读取未完成',
-  noDocument:'无法确认商家后台页面，资金等数据待补查，请保持后台已登录',
+  noDocument:'无法确认商家后台页面，等待补查',catalogPage:'商品目录待打开商家后台后补查',
+  depositSubject:'未确认保证金账户主体，等待重试',
   funds:'资金数据已更新',fundsPartial:'资金未读全',deposit:'保证金数据已更新',depositPartial:'保证金未读全',
   depositLocal:localDepositNote,depositUnknown:'店铺类型待确认',depositDenied:'保证金读取权限不足',depositRequest:'保证金请求失败',
   changed:'店铺或授权已变化',partial:'部分数据未读全',empty:'商品数量为零',too_many:'商品过多，仅同步数量和摘要',
@@ -97,7 +98,7 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
     if(receipt?.skipped==='unconfirmed'||previous?.status==='unconfirmed')await recheck(connection,version);
     await bound.assertPage();
     const grant=await request(connection,'auto/start',{shop:bound.shop,...(loginRefresh?{loginRefresh:true}:{}),
-      ...(metrics.run?{metricVersion:1,financeVersion:1,
+      ...(metrics.run?{metricVersion:1,financeVersion:1,depositSubjectVersion:1,
       ...(performance?.run&&!prior?.status?{performanceVersion:1}:{}),
       ...(resumeMetrics?{resumeMetrics:true}:{})}:{})});
     if(grant?.skipped){
@@ -129,7 +130,10 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
           const result=await collect(connection,bound,{autoId,loginRefresh:refresh,onSnapshot:value=>{snapshot=value;}});
           healthSynced=result.saved===true&&result.scoreRead===true;
           status.push(result.rateLimited?'limited':result.skipped||(!result.saved?'changed':result.problems?.length?'partial':'health'));
-          if(result.rateLimited){retry='limited';return status;}
+          if(result.rateLimited||['blocked','limited'].includes(result.skipped)){
+            retry=result.rateLimited?'limited':result.skipped;
+            return status;
+          }
         }catch(error){
           if(error.scopeChanged||error.manualVerification||error.rateLimited||error.productReadMessage||[401,403,409,429].includes(error.status))throw error;
           status.push(reason(error));
@@ -144,7 +148,7 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
       }
       let catalogStatus=previous?.status;
       if(productEnabled&&(!previous||(refresh&&previous.status==='completed'))){
-        if(!bound.tabId)status.push('noDocument');
+        if(!bound.tabId)status.push(bound.tabless?'catalogPage':'noDocument');
         else{
           await bound.assertCurrent();
           const result=await readProducts({chrome,storedSession,request,connection,bound,autoId,loginRefresh:refresh,

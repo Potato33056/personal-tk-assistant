@@ -207,6 +207,24 @@ const requireService=createRequire(new URL('../operations-service/package.json',
 let skip=false;
 try{requireService.resolve('pg');requireService.resolve('@electric-sql/pglite');}
 catch(error){if(error.code!=='MODULE_NOT_FOUND')throw error;skip='Requires operations-service dependencies';}
+test('a denied health endpoint is not retried by the summary in the same round',async()=>{
+  const f=simulation(),connection={origin,username,credential:'device'},patches=[],reads=[];
+  const controller=createAutoSync({...f.deps,storedSession:async()=>connection,checkReceipt:async()=>{},
+    request:async(_,route,input)=>{
+      if(route==='auto/start')return {autoId:'grant',healthEnabled:true,healthAllowed:true,productEnabled:false,
+        metricVersion:1,metricSequence:1,metricDue:['growth','health','violations'],expiresAt:base+3600000};
+      if(route==='summary/finish')patches.push(input);
+      return {saved:true,released:true};
+    },collect:async(_,__,{onSnapshot})=>{
+      onSnapshot({deniedParts:['score','violations'],score:{complete:false},violations:{complete:false}});
+      return {saved:true,problems:['违规记录','健康分']};
+    },readMetric:async(bound,group,options)=>{reads.push(group);return metricValue(bound,group,options);}});
+  await controller.scan(connection,{bound:await f.deps.bindSeller(f.pages[0].sender,2)});
+  assert.deepEqual(reads,['growth']);
+  assert.deepEqual(patches.map(p=>[p.group,p.failed,p.retry]),[
+    ['growth',undefined,undefined],['health',true,'denied'],['violations',true,'denied']]);
+});
+
 test('direct login to an in-memory service, first binding, lost receipt, restart, expiry and reconnect', {skip},async t=>{
   locks(t);
   const {fixture}=await import('../operations-service/acceptance-fixture.mjs');
@@ -482,6 +500,8 @@ test('funds can resolve an earlier deposit error without hiding a separate permi
 
 test('unconfirmed seller, deposit access denial and request errors have distinct bounded receipts',async()=>{
   for(const [flags,issue,label] of [[{depositIssue:'seller_type'},'seller_type',/店铺类型待确认/],
+    // A prior service only understands request failures. Keep the precise reason in the extension.
+    [{depositIssue:'subject'},'request',/未确认保证金账户主体/],
     [{merchantStatus:403},'denied',/保证金.*权限不足/],[{},'request',/保证金请求失败/]]){
     const {uploads,message}=await depositScan(async(source,group,options)=>{
       if(group==='deposit')throw Object.assign(Error('private payload'),flags);

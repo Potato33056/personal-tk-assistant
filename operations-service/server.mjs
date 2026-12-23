@@ -13,7 +13,7 @@ import {reserveAuto,releaseAuto,liveAuto,readReceipt,rememberSellerType} from '.
 import {reserveUnread,finishUnread,publicUnread,unreadOverview,unreadVersion} from './customer-unread.mjs';
 import {operationsEscape} from '../src/operations-ui.js';
 import {productImageAddress} from '../src/operations-product-fingerprint.js';
-import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
+import {startShopSummary, finishShopSummary, depositIssues} from './shop-summary.mjs';
 import {cachedQuotes} from './fxapi.mjs';
 import {changeDepositMarker, depositMarker, financeDetails, markerSchema, publicShopSummary} from './finance-summary.mjs';
 import {publishingProfiles,savePublishingLabels,seedPublishing,changePublishingConnection,sampleAuthors} from './publishing-samples.mjs';
@@ -108,7 +108,7 @@ function shopRecord(row, shelved = false, web = false, at, fixtureMode=false) {
   const snapshot = sharedHealthSnapshot(row.snapshot);
   return {key: row.shop_key, sellerId: row.seller_id, region: row.region, origin: row.origin,
     ...(web&&[1,2].includes(row.seller_type)?{sellerType:row.seller_type}:{}),
-    ...(web&&row.seller_type!==2&&['seller_type','denied','request'].includes(row.deposit_issue)?{depositIssue:row.deposit_issue}:{}),
+    ...(web&&row.seller_type!==2&&depositIssues.includes(row.deposit_issue)?{depositIssue:row.deposit_issue}:{}),
     name: row.name, boundAt: Number(row.bound_at), ignored: row.ignored, shelved, snapshot,
     ...violationHealth(snapshot?.violations),
     ...accountReviewHealth([{key:row.shop_key,snapshot}],at),
