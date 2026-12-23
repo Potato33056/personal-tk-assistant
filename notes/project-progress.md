@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-23 · 第八阶段广州升级与 .41 交付完成。** 第七阶段已本地提交 `8adb8d3`。[广州原址升级及回退](operations-same-account-handoff.md#ops-tabless-live-1223)保留原数据和隔离。公网及原址升级模拟通过，[验收清单](ui-acceptance-checklist.md#ops-tabless-live-1223)列明真店上报、非零未读、多角色和长测边界。未操作比特或代装扩展。
+
 **2026-12-23 · 第七阶段关页复测两项通过。** [资金与经营修复](operations-same-account-handoff.md#ops-tabless-recheck-1223)已在泰国测试店验证。资金四项完整，5 件商品均按编号匹配并取得有效指标。见[复测边界](ui-acceptance-checklist.md#ops-tabless-recheck-1223)。待核的非零未读、多角色、多店及长测仍保留，未进入广州上线阶段。
 
 **2026-12-23 · 无商家页自动同步第七阶段部分验证。** 第六阶段已提交 `80feadd`。[泰国测试店关页实测](operations-same-account-handoff.md#ops-tabless-field-1223)两次未读为零，保证金与商品总数对上官方页面。资金调整和商品经营仍有缺口，[验收记录](ui-acceptance-checklist.md#ops-tabless-field-1223)列明待核范围。未进入第八阶段。

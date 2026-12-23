@@ -1,5 +1,14 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-tabless-live-1223"></a>
+
+## 2026-12-23 · 第八阶段，广州原址升级与完整扩展 .41
+
+第七阶段已本地提交 `8adb8d3`。广州从 `6005ccd` 切换至 `8adb8d3`。服务包 `tabless-8adb8d3.zip` 的 SHA-256 为 `3b39b4704c04e4a017ae2edf3960b8ad180f249ea54597e25e1ae6d358d5d993`。142 份运行文件清单 SHA-256 为 `63f1876f5f3f36290ef844558f3c364033cd1740f941f4c2a14c34b6a194361c`。保留原 IP、HTTPS、网关、主服务网络隔离、独立取价及日用库。未新增路由、端口、表或依赖。
+
+- `example-ops.service` 经 `example-version.conf` 指向 `<DEPLOY_DIR>/app/operations-service/server.mjs`。本次同机备份目录仅一份，匹配 `<BACKUP_DIR>`，权限 0700。保存原程序和配置、冷备与独立试启副本。回退前保全最新数据并核对兼容性，停写后仅移出 `example-version.conf`，重载并确认 `example-version.conf` 指向 `<DEPLOY_DIR>`，再启动及复验。保留日用库，勿用旧备份覆盖新数据。旧服务不支持未读统计，回退时同步处理扩展。
+- 完整扩展及安装说明位于 `demo/星轨-广州云端交付-0.2.118.41/`。ZIP SHA-256 为 `00b34bab5e0de567009af028906918b62f103428cc779e48960ce26052fa1540`。保留原加载路径，在每份配置重载原扩展，重开工作台并刷新已打开的运营中心。浏览器配置须运行，商家会话、已核实来源、绑定和对应开关须有效。只采集客户未读数。[验收结果及实店边界](ui-acceptance-checklist.md#ops-tabless-live-1223)。
+
 <a id="ops-tabless-recheck-1223"></a>
 
 ## 2026-12-23 · 第七阶段资金与经营复测

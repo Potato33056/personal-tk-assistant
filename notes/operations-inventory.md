@@ -1,5 +1,11 @@
 # TK 运营中心全量盘点与执行顺序
 
+<a id="ops-tabless-live-1223"></a>
+
+## 2026-12-23 · 第八阶段，关页同步已部署
+
+广州服务已升级至 `8adb8d3`，完整扩展 0.2.118.41 已交付，未代装。已核实来源的有效商家会话可按计划在关页后同步。只将已确认全店范围且新鲜的正数计入未读待办。详见[上线和回退](operations-same-account-handoff.md#ops-tabless-live-1223)及[待实测范围](ui-acceptance-checklist.md#ops-tabless-live-1223)。
+
 <a id="ops-tabless-recheck-1223"></a>
 
 ## 2026-12-23 · 第七阶段资金与经营复测
