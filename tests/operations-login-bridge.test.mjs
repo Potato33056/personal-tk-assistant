@@ -8,6 +8,8 @@ import {readShopMetric} from '../src/operations-summary-read.js';
 import {readShopHealth,fetchShopHealthRequestInPage} from '../src/shop-health-adapter.js';
 import {operationsShopKey} from '../src/operations-model.js';
 import {productMetricKeys,recentProductDates} from '../src/operations-product-values.js';
+import {readCustomerUnread} from '../src/operations-unread-read.js';
+import {unreadAlarm} from '../src/operations-unread-sync.js';
 
 const origin='https://operations.invalid', username='local-fixture', now=Date.UTC(2026,11,15);
 const app={url:'chrome-extension://'+'a'.repeat(32)+'/app.html'};
@@ -51,7 +53,7 @@ function profile(t){
   };
   f.time=now;
   f.restart=()=>createOperationsBridge({chrome,now:()=>f.time,isMerchant:url=>f.actual.has(url)||[th.origin,sg.origin].includes(url),
-    discoverSellers:async()=>f.pages,
+    discoverSellers:async()=>f.pages,readUnread:f.readUnread,
     bindSeller:async sender=>{
       const p=f.pages.find(item=>item.sender===sender);
       if(!p?.shop)throw changed();
@@ -543,4 +545,84 @@ test('no seller tabs: a lost catalog receipt is confirmed before analytics, with
   assert.doesNotMatch(JSON.stringify([f.local,f.calls,row]),/not-for-upload/);
   await f.alarm({name:dueAlarm});
   assert.deepEqual(batches,[ids]);
+});
+
+test('closed multi-site login isolates a throttle while unread refreshes during a catalog upload',{skip},async t=>{
+  const f=profile(t),minute=60000,sites=[th,sg].map(shop=>({...shop,sellerType:2}));
+  const {fixture}=await import('../operations-service/acceptance-fixture.mjs');
+  const service=await fixture(t,{fixtureMode:false,now:()=>f.time});
+  const owner=await service.device(),web={...await service.website(),'x-xinggui-unread':'1'};
+  const overview=async()=> (await service.request('overview',web)).data.shops;
+  for(const shop of sites){
+    f.actual.set(shop.origin,shop);
+    await service.request('device/shops/bind',owner,{shop});
+  }
+  await service.request('device/health',owner,{enabled:true});
+  await service.request('device/product-flags',owner,{name:'product_auto_sync_enabled',enabled:true});
+  f.local.operationsObservedSeller=sites.map(shop=>({account:JSON.stringify([origin,username]),pageOrigin:shop.origin,shop}));
+  const held=Promise.withResolvers(),resume=Promise.withResolvers(),errors=[],reads=[];
+  let count=5;
+  f.reply=async(route,body,authorization)=>{
+    try{
+      if(route==='login')return {username,credential:owner.authorization.slice(7),autoSyncVersion:1,unreadVersion:1};
+      if(route==='products/upload'){
+        held.resolve();
+        await resume.promise;
+      }
+      return (await service.request('device/'+route,{authorization},body)).data;
+    }catch(error){errors.push(error);throw error;}
+  };
+  f.readUnread=readCustomerUnread;
+  f.merchant=url=>{
+    const shop=f.actual.get(url.origin),path=url.pathname;
+    const ok=data=>Response.json({code:0,data});
+    reads.push([shop.region,path]);
+    if(path.endsWith('/get_shop_and_customer_service_info')){
+      if(shop.region==='TH')return new Response('',{status:429});
+      return ok({oec_shop_id:shop.sellerId,shop_region:shop.region,im_shop_id:'31',
+        is_main_account:true,is_single_customer_service_shop:true,
+        customer_service_info:{im_shop_id:'31',im_customer_service_id:'51'}});
+    }
+    if(path.endsWith('/get_shop_live_metrics'))return ok({delay_seconds:60,shop_live_metrics:[
+      {oec_shop_id:th.sellerId,unread_count:89},{oec_shop_id:sg.sellerId,unread_count:count}]});
+    if(path.endsWith('/common/get'))return ok({seller:{seller_id:shop.sellerId,shop_region:shop.region,seller_type:2},
+      global_seller:{global_seller_id:shop.bindingKey.slice(0,-2),base_region:shop.region}});
+    if(path.endsWith('/product/local/products/list'))return ok({page_size:50,total_product_count:1,
+      products:[{product_id:'123',product_name:'模拟商品',product_status:2,total_available_stock:0}]});
+    if(path.endsWith('/ttp/product/list'))return ok({items:[{meta:{product_id:'123'},stats:{pv:23}}]});
+    errors.push(path);
+    throw Error('Unexpected request');
+  };
+  f.send=f.restart();
+  await f.send(login,app);
+  try{
+    await Promise.race([held.promise,f.done().then(message=>assert.fail(message))]);
+    const one=await overview();
+    const current=one.find(s=>s.key===operationsShopKey(sg));
+    assert.equal(current.customerUnread.count,5);
+    const paused=one.find(s=>s.key===operationsShopKey(th));
+    assert.equal(paused.customerUnread.status,'limited');
+    assert.equal(paused.customerUnread.count,undefined);
+    assert.equal(current.snapshot.score.value,238);
+    assert.equal(current.summary.funds.value.funds.statement.settled_amount,'80.0000');
+    assert.equal(f.alarms.get(unreadAlarm).scheduledTime,f.time+minute);
+    f.time+=minute;
+    count=0;
+    f.alarms.delete(unreadAlarm);
+    await f.alarm({name:unreadAlarm});
+    const updated=(await overview()).find(s=>s.key===current.key);
+    assert.equal(updated.customerUnread.count,0);
+    assert.equal(updated.customerUnread.observedAt,f.time);
+    assert.equal(updated.summary.funds.observedAt,current.summary.funds.observedAt);
+    assert.equal(f.calls.some(c=>c.route==='products/complete'),false);
+  }finally{resume.resolve();}
+  assert.match(await f.done(),/限流/);
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(f.reads,[sg.sellerId]);
+  assert.equal(reads.filter(([region])=>region==='TH').length,1);
+  assert.equal(f.calls.filter(c=>c.route==='products/upload').length,1);
+  assert.equal(f.calls.filter(c=>c.route==='products/performance').length,1);
+  const data=(await service.request('products',web,{page:'products',tab:'all',shop:operationsShopKey(sg)})).data;
+  assert.equal(data.visible[0].performance.stats.pv,23);
+  assert.equal(data.visible[0].offer.stock,0);
 });

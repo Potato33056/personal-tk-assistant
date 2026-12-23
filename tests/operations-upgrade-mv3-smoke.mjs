@@ -1,4 +1,4 @@
-// Pass the unpacked Guangzhou .35 delivery and an optional new build. Only disposable copies are loaded.
+// Pass the unpacked Guangzhou .35 or .40 delivery. Only disposable copies are loaded.
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {cp,mkdir,mkdtemp,readFile,realpath,rename,writeFile} from 'node:fs/promises';
@@ -13,18 +13,21 @@ const root=await realpath(await mkdtemp(path.join(reports,'upgrade-mv3-')));
 const extension=path.join(root,'extension'),profile=path.join(root,'profile');
 const manifest=async dir=>JSON.parse(await readFile(path.join(dir,'manifest.json'),'utf8'));
 const old=await manifest(previous),next=await manifest(current);
-assert.equal(old.version,'0.2.118.35');
+const modern=old.version==='0.2.118.40';
+assert.ok(modern||old.version==='0.2.118.35');
 assert.equal(next.name,old.name);
 assert.equal(next.manifest_version,3);
 // A development build normally has a lower version than the installed extension.
-const version='0.2.118.36';
+const version=modern?'0.2.118.41':'0.2.118.36';
 const origin='https://192.0.2.41',username='fixture-account',retired='https://vi.91jiguang.com';
-const previousSession={origin,username,fixedOrigin:true,credential:'fixture-only'};
+const previousSession={origin,username,fixedOrigin:true,credential:'fixture-only',...(modern?{autoSyncVersion:1}:{})};
 const shop={origin:'https://seller-th.tiktok.com',region:'TH',sellerId:'9007199254740993125'};
 const accountId='fixture',orderKey=JSON.stringify([accountId,'模拟订单','101']),time=Date.now();
 const scope=[shop.origin,shop.region,shop.sellerId],titleScope=JSON.stringify([...scope,'compatible','https://model.invalid/v1','fixture-model',createHash('sha256').update('').digest('hex')]);
 const titleKey='jg_title_optimize_result_cache:'+titleScope,flashKey='jg-flash-sale-schedule:v1:'+shop.sellerId+'|TH';
 const state={
+  ...(modern?{operationsObservedSeller:{account:JSON.stringify([origin,username]),fixedOrigin:true,
+    pageOrigin:shop.origin,shop:{...shop,bindingKey:'735300001TH'}}}:{}),
   operationsBrowserId:randomUUID(),operationsLoginPreferences:{origin,username},
   operationsAccountSession:{origin:retired,username:'other',fixedOrigin:true,credential:'unusable-fixture'},
   ['operationsHealth:'+JSON.stringify([origin,username])]:{enabled:false,checkedAt:time},
@@ -37,15 +40,18 @@ const state={
   'duohong.model.pending.v1':{[orderKey]:{operationId:randomUUID(),time}},
   'duohong.orders.ledger.v1':{pending:{[orderKey]:{key:orderKey,id:'101',scope:accountId,shop:'模拟订单',action:'push',outcome:'unknown',identity:'fixture',operation:randomUUID(),time,automatic:false,count:1,quantity:1,saved:0}},history:[],facts:{[orderKey]:{identity:'fixture',lines:{}}}}
 };
-const report={from:old.version,to:version,requests:[],errors:[]};
+const report={from:old.version,to:version,requests:[],errors:[],workers:[]};
 let extensionId,baseline,permissions;
-for(const upgrading of [false,true]){
-  if(upgrading){
+const phases=modern?['install','upgrade','restart','rollback']:['install','upgrade'];
+for(const phase of phases){
+  const upgrading=phase!=='install',currentBuild=phase==='upgrade'||phase==='restart';
+  const expected=currentBuild?version:old.version;
+  if(phase==='upgrade'||phase==='rollback'){
     assert.equal(await realpath(extension),extension);
-    await rename(extension,path.join(root,'old-copy'));
+    await rename(extension,path.join(root,phase==='upgrade'?'old-copy':'new-copy'));
   }
-  await cp(upgrading?current:previous,extension,{recursive:true,errorOnExist:true,force:false});
-  if(upgrading){
+  if(phase!=='restart')await cp(currentBuild?current:previous,extension,{recursive:true,errorOnExist:true,force:false});
+  if(phase==='upgrade'){
     await writeFile(path.join(extension,'manifest.json'),JSON.stringify({...next,version}));
     const model=path.join(extension,'operations-model.js');
     await writeFile(model,(await readFile(model,'utf8')).replace("export const packagedOrigin = '';",`export const packagedOrigin = '${origin}';`));
@@ -64,20 +70,21 @@ for(const upgrading of [false,true]){
     const id=await load();
     if(!upgrading)extensionId=id;
     assert.equal(id,extensionId);
-    // Check .35 credentials in an inert extension page before any storefront or overview can load.
-    const session=async data=>{
+    // Check the retained fixture in an inert page before any storefront or overview can load.
+    const session=async (data,seed)=>{
       const tab=await context.newPage();
       await tab.goto('chrome-extension://'+id+'/manifest.json');
-      const retained=await tab.evaluate(async ({upgrading,data})=>{
+      const retained=await tab.evaluate(async ({seed,data})=>{
         const {readOperationsSession}=await import('./operations-bridge.js');
-        if(!upgrading)await chrome.storage.local.set({operationsAccountSession:data});
+        if(seed)await chrome.storage.local.set({operationsAccountSession:data});
         const value=await readOperationsSession(chrome);
-        if(upgrading)await chrome.storage.local.set({operationsAccountSession:data});
+        if(!seed)await chrome.storage.local.set({operationsAccountSession:data});
         return value;
-      },{upgrading,data});
+      },{seed,data});
       await tab.close();
-      assert.deepEqual(retained,previousSession);
+      assert.deepEqual(retained,seed?data:retainedSession);
     };
+    const retainedSession=['restart','rollback'].includes(phase)?{...previousSession,unreadVersion:1}:previousSession;
     const open=async()=>{
       const p=await context.newPage();
       await p.goto('chrome-extension://'+id+'/app.html?view=account');
@@ -89,24 +96,46 @@ for(const upgrading of [false,true]){
       return {version:chrome.runtime.getManifest().version,loginVisible:!!document.querySelector('[data-ops-login]'),
         reloadRequired:document.body.innerText.includes('扩展后台仍是旧版本'),error:r.error};
     },retired);
+    const loginCapability=async p=>{
+      // An old worker can read the new manifest. Check the marker it actually
+      // sends, without granting network access or completing a login.
+      const worker=context.serviceWorkers().find(w=>w.url().startsWith('chrome-extension://'+id+'/'));
+      await worker.evaluate(origin=>{
+        const contains=chrome.permissions.contains.bind(chrome.permissions);
+        chrome.permissions.contains=async input=>input.origins?.[0]===origin+'/*'||contains(input);
+        self.fetch=async (url,init)=>{
+          if(url!==origin+'/api/v1/device/login')throw Error('unexpected request');
+          const unread=JSON.parse(init.body).unreadVersion===1;
+          return Response.json({error:unread?'fixture-new':'fixture-old'},{status:400});
+        };
+      },origin);
+      const login=await p.evaluate(({origin,username})=>chrome.runtime.sendMessage({
+        type:'OPERATIONS_LOGIN',origin,username,password:'fixture-only'
+      }),{origin,username});
+      return login.error;
+    };
     if(upgrading){
-      await session(state.operationsAccountSession);
+      await session(state.operationsAccountSession,false);
       report.sameOriginSession=true;
       const first=await open();
-      report.beforeReload=await probe(first);
-      assert.equal(report.beforeReload.version,version);
-      const stale=report.beforeReload.error.includes('预设');
-      assert.equal(report.beforeReload.reloadRequired,stale);
-      assert.equal(report.beforeReload.loginVisible,!stale);
+      const before=await probe(first);
+      if(phase==='upgrade')report.beforeReload=before;
+      assert.equal(before.version,expected);
+      if(modern&&phase!=='restart')before.capability=await loginCapability(first);
+      const stale=before.capability?before.capability!==(currentBuild?'fixture-new':'fixture-old'):before.error.includes('预设');
+      assert.equal(before.reloadRequired,stale,JSON.stringify({phase,before}));
+      assert.equal(before.loginVisible,!stale);
       await first.close();
-      await new Promise(resolve=>setTimeout(resolve,1200));
-      assert.equal(await load(),id);
-      await new Promise(resolve=>setTimeout(resolve,1000));
+      if(phase!=='restart'){
+        await new Promise(resolve=>setTimeout(resolve,1200));
+        assert.equal(await load(),id);
+        await new Promise(resolve=>setTimeout(resolve,1000));
+      }
     }
     await client.detach();
     const p=await open(),result=await probe(p);
-    assert.equal(result.version,upgrading?version:old.version);
-    assert.match(result.error,upgrading?/自己的星轨/:/预设/);
+    assert.equal(result.version,expected);
+    assert.match(result.error,currentBuild||modern?/自己的星轨/:/预设/);
     const form=p.locator('[data-ops-login]');
     await form.waitFor();
     assert.equal(await form.locator('[name=origin]').inputValue(),origin);
@@ -166,13 +195,14 @@ for(const upgrading of [false,true]){
         const {readOpportunitySubmissionState}=await import('./opportunity-actions.js');
         const {restoreTitleWorkspaceRow,titleApplicationTargets}=await import('./title-workspace.js');
         const rows=Object.fromEntries(Object.entries((await local.get(titleKey))[titleKey].items).map(([id,item])=>[id,restoreTitleWorkspaceRow({id},item)]));
-        return {connection:await chrome.runtime.sendMessage({type:'OPERATIONS_CONNECTION'}),
+        const {operationsProtocol}=await import('./operations-model.js');
+        return {operationsProtocol,connection:await chrome.runtime.sendMessage({type:'OPERATIONS_CONNECTION'}),
           schedule:await storedFlashSchedule(flashScheduleKeys(shop),keys=>local.get(keys)),
           config:await readNativeProductConfig(local),ledger:await readOpportunitySubmissionState(shop),
           otherShop:await readOpportunitySubmissionState({...shop,sellerId:'999'}),rows,
           writeTargets:titleApplicationTargets({ids:Object.keys(rows),selected:new Set(),rows})};
       },{shop,titleKey});
-      assert.deepEqual(info.connection,{ok:true,data:{fixedOrigin:true,operationsProtocol:1,origin,authenticated:false,username}});
+      assert.deepEqual(info.connection,{ok:true,data:{fixedOrigin:true,operationsProtocol:info.operationsProtocol,origin,authenticated:false,username}});
       assert.deepEqual(info.schedule,{key:flashKey,stored:state[flashKey]});
       assert.deepEqual(info.config.raw,state['jg_product_manage_config-new-2']);
       assert.deepEqual(info.ledger.submittedIds,{'lead-1':['p1']});assert.equal(info.ledger.skipRepeat,true);
@@ -180,13 +210,30 @@ for(const upgrading of [false,true]){
       assert.equal(info.rows.p1.applyStatus,'pending');assert.equal(info.rows.p1.applyRequestId,'edit-1');
       assert.equal(info.rows.p2.previewRequestId,'model-2');assert.deepEqual(info.writeTargets,[]);
       assert.deepEqual(await readState(),state);
-      report.afterReload=result;
+      if(phase==='upgrade')report.afterReload=result;
+    }
+    if(modern){
+      const capability=await loginCapability(p);
+      assert.equal(capability,currentBuild?'fixture-new':'fixture-old',phase);
+      report.workers.push([phase,expected,capability]);
+      if(phase==='upgrade'){
+        const key=JSON.stringify([shop.sellerId,shop.region,shop.origin]);
+        const marker='operationsUnreadReceipt:'+JSON.stringify([origin,username,'735300001TH',key]);
+        state[marker]={autoId:'unconfirmed-unread',sequence:42};
+        // A rollback must not erase the new receipt or the second site's hint.
+        const hint=state.operationsObservedSeller,other='https://seller-sg.tiktok.com';
+        state.operationsObservedSeller=[hint,{...hint,pageOrigin:other,
+          shop:{origin:other,region:'SG',sellerId:'9007199254740993127',bindingKey:'735300002SG'}}];
+        await p.evaluate(data=>chrome.storage.local.set(data),{[marker]:state[marker],operationsObservedSeller:state.operationsObservedSeller});
+      }
+      assert.deepEqual(await readState(),state);
     }
     await p.close();
-    if(!upgrading)await session(previousSession);
+    if(phase!==phases.at(-1))await session(currentBuild?{...previousSession,unreadVersion:1}:previousSession,true);
   }finally{await context.close();}
 }
 assert.deepEqual(report.requests,[]);assert.deepEqual(report.errors,[]);
+if(modern)Object.assign(report,{retainedSiteHints:state.operationsObservedSeller.length,retainedUnreadReceipt:true});
 Object.assign(report,{sameId:true,permissionsUnchanged:true,fixedAddress:true,ignoredForeignSession:true,localKeys:Object.keys(state).length,productClocks:2,history:'2/3',unknownReceipt:true,titlePending:true,duplicatesIsolated:true});
 await writeFile(path.join(root,'result.json'),JSON.stringify(report,null,2));
 console.log(path.basename(root),report);

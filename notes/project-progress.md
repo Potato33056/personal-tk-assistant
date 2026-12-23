@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-23 · 无商家页自动同步第六阶段本地验收通过。** 第五阶段已提交 `c981549`。已修复 .40 覆盖后旧后台识别问题。[综合模拟](operations-same-account-handoff.md#ops-tabless-integration-1223)复核同店去重、回执补查、未读联动及原址升级回退。[验收记录](ui-acceptance-checklist.md#ops-tabless-integration-1223)列出模拟边界。尚未进入第七阶段测试店实证。
+
 **2026-12-23 · 无商家页自动同步第五阶段完成本地模拟。** 第四阶段已提交 `1c9d76f`。关闭商家页后可在后台核对[商品目录与商品经营](operations-same-account-handoff.md#ops-tabless-products-1223)。[验收记录](ui-acceptance-checklist.md#ops-tabless-products-1223)列明规模边界、回执恢复与未实测项目。下一阶段为本地综合验收。
 
 **2026-12-23 · 无商家页自动同步第四阶段完成本地模拟。** 第三阶段已提交 `1930ac4`。登录后可在后台采集[健康、摘要和财务](operations-same-account-handoff.md#ops-tabless-finance-1223)。[验收记录](ui-acceptance-checklist.md#ops-tabless-finance-1223)单列模拟范围与未实测项目。第五阶段继续商品目录和经营。

@@ -27,6 +27,10 @@ test('customer messages update the dashboard and filtered shops without reloadin
     await send('shops/bind',{shop});
     await publish(shop,0);
   }
+  // Keep a real catalog lease while short snapshots and the website advance.
+  await send('product-flags',{name:'product_auto_sync_enabled',enabled:true});
+  const catalog=await send('auto/start',{shop:first});
+  assert.equal(catalog.productEnabled,true);
   const browser=await chromium.launch({
     executablePath:testChromeExecutable(fileURLToPath(new URL('../reports/',import.meta.url))),
     headless:true,args:['--disable-extensions','--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']
@@ -112,5 +116,61 @@ test('customer messages update the dashboard and filtered shops without reloadin
   now+=61000;
   await tick();
   await link.waitFor({state:'detached'});
+  assert.equal((await send('auto/start',{shop:first})).skipped,'busy');
+  assert.equal((await send('auto/finish',{key:operationsShopKey(first),autoId:catalog.autoId})).released,true);
+
+  // Simulate visibility events without relying on the OS window manager.
+  const visible=show=>page.evaluate(show=>{
+    Object.defineProperty(document,'hidden',{value:!show,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },show);
+  await visible(false);
+  const before=requests.length;
+  now+=122000;
+  await page.clock.fastForward(122000);
+  assert.equal(requests.length,before);
+  await publish(first,2);
+  await publish(second,5);
+  await visible(true);
+  await link.waitFor();
+  assert.match(await link.innerText(),/7.*客户消息/);
+  assert.deepEqual(requests.slice(before),['customerUnread']);
+
+  // A restricted device must neither add its count nor erase another
+  // profile's still-fresh whole-shop number.
+  now+=61000;
+  const limited=await f.device();
+  const {autoId,sequence}=(await f.request('device/auto/start',limited,{...task,unreadShop:second})).data;
+  assert.ok(autoId);
+  const snapshot={...task,key:operationsShopKey(second),bindingKey:second.bindingKey,
+    autoId,sequence,observedAt:now,scope:'unknown',count:99};
+  assert.equal((await f.request('device/auto/finish',limited,snapshot)).data.saved,true);
+  await publish(first,3);
+  await tick();
+  await link.filter({hasText:/8.*客户消息/}).waitFor();
+  await link.click();
+  await cells.nth(1).waitFor();
+  assert.deepEqual((await cells.allInnerTexts()).map(text=>parseInt(text,10)).sort(),[3,5]);
+
+  // The same owner signs into a different web session. Discard the preceding
+  // view and check all bindings again before displaying the new count.
+  const replacement=await f.website();
+  await context.addCookies([{name,value:replacement.cookie.split('=')[1],url:origin,httpOnly:true,secure:true}]);
+  const boundary=requests.length;
+  now+=61000;
+  await publish(first,0);
+  await publish(second,6);
+  await tick();
+  await cells.filter({hasText:/^6/}).waitFor();
+  assert.deepEqual(requests.slice(boundary),['customerUnread','full']);
+  assert.equal(await cells.count(),1);
+  assert.equal(await cells.first().getAttribute('data-customer-site'),operationsShopKey(second));
+  await f.request('logout',replacement,{});
+  now+=61000;
+  await tick();
+  await cells.first().waitFor({state:'detached'});
+  const stopped=requests.length;
+  await page.clock.fastForward(122000);
+  assert.equal(requests.length,stopped);
   assert.deepEqual(unexpected,[]);
 });

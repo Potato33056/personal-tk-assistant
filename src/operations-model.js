@@ -4,8 +4,8 @@ export const packagedOrigin = '';
 export const reloadOperations = '扩展后台仍是旧版本。请在扩展管理中重新加载星轨，再打开工作台。';
 export const matchesOperationsProfile = value => !packagedOrigin ||
   (value?.origin === packagedOrigin && value.fixedOrigin === true);
-// A worker cached before automatic sync can see the new manifest. Check its reply, not stored credentials.
-export const operationsProtocol = 1;
+// A .40 worker can see the new manifest but lacks tabless sync and unread counts.
+export const operationsProtocol = 2;
 export const matchesOperationsBuild = value => !packagedOrigin ||
   (matchesOperationsProfile(value) && value.operationsProtocol === operationsProtocol);
 export const HEALTH_SYNC_INTERVAL = 15 * 60 * 60 * 1000;

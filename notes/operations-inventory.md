@@ -1,5 +1,11 @@
 # TK 运营中心全量盘点与执行顺序
 
+<a id="ops-tabless-integration-1223"></a>
+
+## 2026-12-23 · 无商家页同步第六阶段
+
+[本地综合模拟](operations-same-account-handoff.md#ops-tabless-integration-1223)已覆盖多配置、关页、多站点、迟到的回执、权限变动及未读筛选。已修复 .40 原址覆盖后旧后台误放行登录。重载前提示、重载后放行、冷启动和回退均已复核。没有改变线上版本或交付计数。
+
 <a id="ops-tabless-products-1223"></a>
 
 ## 2026-12-23 · 无商家页同步第五阶段

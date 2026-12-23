@@ -37,7 +37,7 @@ test('156,158: simultaneous timers release one authorized simulated read after 6
     const start=Date.now();
     scheduleProductSync({
       schedule:(fn,ms)=>setTimeout(async()=>{await fn();resolve();},ms),
-      mode:async()=>'vip',isSellerPage:()=>true,scope:async()=>shop,cached:async()=>null,enabled:record(enabled),
+      authorized:async()=>true,isSellerPage:()=>true,scope:async()=>shop,cached:async()=>null,enabled:record(enabled),
       preflight:record(async current=>{
         const result=await check(current);
         results.push([name,result.skip??'run',Date.now()-start]);
@@ -64,7 +64,7 @@ test('156,158: simultaneous timers release one authorized simulated read after 6
   const abort=new AbortController();
   const pending=Promise.all([launch('first',site),launch('second',site),launch('MY',other),
     launch('cached',site,{cached:async()=>({updatedAt:Date.now(),complete:true})}),
-    launch('left',site,{signal:abort.signal}),launch('basic',site,{mode:async()=>'basic'})]);
+    launch('left',site,{signal:abort.signal}),launch('unauthorized',site,{authorized:async()=>false})]);
   abort.abort();
   await pending;
   assert.deepEqual(errors,[]);
@@ -77,7 +77,9 @@ test('156,158: simultaneous timers release one authorized simulated read after 6
   assert.ok(results.every(([, ,elapsed])=>elapsed>=60000));
   assert.ok(results.some(([label,reason])=>label==='MY'&&reason==='unconfirmed'));
   assert.deepEqual(storage[pendingKey],before);
-  assert.equal((await check(site)).skip,'local_recent');
+  const confirmed=calls.length;
+  assert.equal((await check(site)).skip,'synced_recently');
+  assert.equal(calls.length,confirmed);
   const rows=(await f.db.query('SELECT shop_key, silent, completed_at FROM operations_product_runs')).rows;
   assert.equal(rows.length,1);
   assert.ok(rows[0].silent&&rows[0].completed_at&&rows[0].shop_key===key);
