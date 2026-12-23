@@ -1,5 +1,7 @@
 # 星轨项目进度总表
 
+**2026-12-23 · 保证金按店型处理已升级广州并交付完整扩展 0.2.118.39。** 应用提交 `6b74f1e`。原库副本、线上服务和公网资源复验通过。未操作比特，历史店铺等待新插件上报店型。见[交付与回退](operations-same-account-handoff.md#ops-local-deposit-live-1223)和[线上与模拟验收](ui-acceptance-checklist.md#ops-local-deposit-live-1223)。
+
 **2026-12-22 · 本土店和跨境店保证金分流，本地完成。** 已确认的本土店保留展示，跳过保证金采集、补读和异常统计。跨境店照常处理，两个店型的账单与回款不变。见[实现与旧店铺识别](operations-same-account-handoff.md#ops-local-deposit-1222)和[本地验收](ui-acceptance-checklist.md#ops-local-deposit-1222)。广州和已交付扩展保持原状。
 
 **2026-12-22 · 绑定后漏同步修复，本地完成。** 复现旧的未绑定结果晚到、缺失顶层文档标识、身份复核短暂失败和两批之间后台中断。插件分开提示健康回执与资金等结果，增加[自动补查](operations-same-account-handoff.md#ops-health-followup-1222)。[本地模拟验收](ui-acceptance-checklist.md#ops-health-followup-1222)通过，未更新线上服务或已交付扩展。

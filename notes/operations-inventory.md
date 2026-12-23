@@ -1,5 +1,11 @@
 # TK 运营中心全量盘点与执行顺序
 
+<a id="ops-local-deposit-live-1223"></a>
+
+## 2026-12-23 · 广州上线与 .39 交付
+
+第 130～133 项按店型处理保证金的服务已升级。完整扩展 0.2.118.39 预设广州地址，权限与 .38 一致。已绑定店铺在新版插件核对商家身份后才会更新店型，网页刷新只重新读取现有记录。未按国家或历史失败推断店型。见[升级与回退](operations-same-account-handoff.md#ops-local-deposit-live-1223)和[验收范围](ui-acceptance-checklist.md#ops-local-deposit-live-1223)。
+
 <a id="ops-local-deposit-1222"></a>
 
 ## 2026-12-22 · 第 130～133 项及相关展示、统计与提醒（本地）

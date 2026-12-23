@@ -1,5 +1,15 @@
 # 星轨 TK 运营中心同账号登录交接
 
+<a id="ops-local-deposit-live-1223"></a>
+
+## 2026-12-23 · 保证金按店型处理，广州原址上线及完整扩展 .39
+
+本地提交 `6b74f1e`，原线上应用 `d384f71`。增量包 `deposits-6b74f1e.zip` SHA-256 为 `d1b828207f89d2a5af229cc06e862e716a97e355c6be98d400238822635acb41`。以原服务的 141 份运行文件清单校验，13 份更新，包含共享的 `src/product-adapter.js`。112 个网页地址中 8 个更新，含 `operations-model.js` 的两个地址。新运行清单 SHA-256 为 `63b8343ff33c112de2f3585f57d1c3552e562025792a2e82cd8321c1df3f96e3`。
+
+- `example-ops.service` 由 `example-version.conf` 指向 `<DEPLOY_DIR>/app/operations-service/server.mjs`。沿用原数据库、Node、依赖、IP、HTTPS、网关、鉴权、限流、网络隔离和独立取价服务。未增加接口、端口或数据库迁移。
+- 同机备份 `<BACKUP_DIR>` 仅 root 可访问，含原程序、配置、数据库冷备和独立试启副本。回退前先保全最新数据并核对旧应用兼容性，停写后只移出 `example-version.conf`，重载并确认原 `example-version.conf` 指向 `<DEPLOY_DIR>`，启动主服务并复核 HTTPS、鉴权和隔离。保留取价服务运行，勿直接以旧备份覆盖后续数据。
+- 完整扩展与安装说明在 `demo/星轨-广州云端交付-0.2.118.39/`。ZIP SHA-256 为 `efdd6c24bbe3b30276749d7cca1555a9e3cdfcdc4200bbafa2da976388f6e705`。原路径、原 ID 升级，保留既有绑定。未操作比特、TUN 或商家后台。详见[验收](ui-acceptance-checklist.md#ops-local-deposit-live-1223)。
+
 <a id="ops-local-deposit-1222"></a>
 
 ## 2026-12-22 · 按店型处理保证金（本地）
