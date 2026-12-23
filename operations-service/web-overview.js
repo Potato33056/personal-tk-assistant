@@ -1,5 +1,5 @@
 import {operationsEscape as e} from '../src/operations-ui.js';
-import {pageUrl, isSevere, severityKnown} from './web-filters.js';
+import {pageUrl, isSevere, severityKnown,customerUnreadCount} from './web-filters.js';
 import {accountReviewHealth, currentReading, operationsTimestamp} from '../src/operations-model.js';
 import {appealCoverage, completeViolations, formatReviewRate, lastSync, operatingStatus, replyCoverage, reviewReplyState, shopBoard, windowReviewCount} from './web-metrics.js';
 import {when} from './web-table.js';
@@ -13,6 +13,69 @@ const val=n=>e(n??'—');
 const link=(page,fields)=>e(pageUrl(page,fields));
 const sectionHead=(title,href,action)=>`<div class="ops-section-head"><h3>${title}</h3><a href="${href}">${action} →</a></div>`;
 const known=(n,complete)=>n || (complete?0:null);
+
+// Use the server's time, counting time spent in transit against freshness.
+export function customerClock(data){
+  if(!data?.guest&&Number.isSafeInteger(data?.customerUnreadAt)&&data.customerUnreadAt>0)
+    return {now:data.customerUnreadAt+Math.max(0,Date.now()-data.customerStarted),offline:data.customerOffline};
+}
+
+// Each watcher owns a single visible signed-in page. Disposing it invalidates
+// in-flight responses, including errors, before another view can use them.
+export function watchCustomerUnread(data,request,{paint,refresh,expired},immediate=false){
+  let stopped=false,pollTimer,expiryTimer,nextExpiry;
+  function scheduleExpiry(){
+    clearTimeout(expiryTimer);
+    const clock=customerClock(data);
+    nextExpiry=Infinity;
+    for(const shop of data.shops)if(customerUnreadCount(shop,clock)!==null)
+      nextExpiry=Math.min(nextExpiry,shop.customerUnread.expiresAt);
+    if(Number.isFinite(nextExpiry))expiryTimer=setTimeout(()=>{
+      paint();
+      scheduleExpiry();
+    },nextExpiry-clock.now);
+  }
+  async function poll(){
+    const started=Date.now();
+    data.customerNext=started+60_000;
+    const version=data.customerUnreadVersion;
+    let response;
+    try{
+      response=await request('overview?view=customerUnread'+(version?'&version='+encodeURIComponent(version):''));
+      if(stopped)return;
+      if(!Number.isSafeInteger(response?.now)||response.now<=0||typeof response.version!=='string'||!response.version||
+        (response.unchanged===true?response.version!==version:!Array.isArray(response.shops)))throw new Error();
+      if(!response.unchanged){
+        const rows=new Map(response.shops.map(row=>[row.key,row.customerUnread]));
+        if(rows.size!==response.shops.length)throw new Error();
+        if(version&&response.version.split('.')[0]!==version.split('.')[0]){
+          for(const shop of data.shops)delete shop.customerUnread;
+          paint();
+          refresh();
+          return;
+        }
+        for(const shop of data.shops)shop.customerUnread=rows.get(shop.key);
+      }
+    }catch(error){
+      if(stopped)return;
+      if(error.status===401){expired();return;}
+      if(!data.customerOffline){data.customerOffline=true;paint();}
+      pollTimer=setTimeout(poll,60_000);
+      return;
+    }
+    const changed=data.customerOffline||!response.unchanged;
+    data.customerOffline=false;
+    data.customerUnreadAt=response.now;
+    data.customerStarted=started;
+    data.customerUnreadVersion=response.version;
+    if(changed||nextExpiry<=customerClock(data).now)paint();
+    scheduleExpiry();
+    pollTimer=setTimeout(poll,Math.max(0,data.customerNext-Date.now()));
+  }
+  scheduleExpiry();
+  pollTimer=setTimeout(poll,immediate?0:Math.max(0,(data.customerNext??data.customerStarted+60_000)-Date.now()));
+  return ()=>{stopped=true;clearTimeout(pollTimer);clearTimeout(expiryTimer);};
+}
 
 // Recheck only at a boundary, using the saved readings. No merchant request.
 export function nextOverviewChange({metrics,stores,now}) {
@@ -44,6 +107,24 @@ export function tile(title,value,caption,href,symbol,tone='info',dueDays=0) {
 
 const task=(href,title,caption,extra='',urgent=false)=>`<div class="overview-task${urgent?' urgent':''}">
   <a href="${href}" ${extra}><b>${title}</b><span>去处理 <i aria-hidden="true">→</i></span></a><div>${caption}</div></div>`;
+
+export function customerReminder({stores,customer,view},empty=''){
+  const active=new Map(stores.filter(shop=>!shop.shelved).map(shop=>[shop.key,shop]));
+  if(customer.offline)return '<p role="status">客户消息更新中断，正在等待重连。</p>';
+  let total=0,affected=0,missing=0;
+  for(const shop of active.values()){
+    const count=customerUnreadCount(shop,customer);
+    if(count===null)missing++;
+    else if(count>0){total+=count;affected++;}
+  }
+  const {keyword,region,status}=view;
+  const gap=missing?missing+' 家店的客户未读数待核对':'';
+  if(total && Number.isSafeInteger(total))return task(link('shops',{keyword,region,status,tag:'customer_unread'}),
+    '<strong>'+total+'</strong> 条客户消息未读','涉及 '+affected+' 家店'+(gap?' · '+gap:'')+'，请到商家后台查看',
+    'data-ops-pending="customer"');
+  const note=gap||(!Number.isSafeInteger(total)?'客户未读数待核对':empty);
+  return note?'<p>'+e(note)+'</p>':'';
+}
 
 function reminders(scope,board,funds,stores,records,unread) {
   const {metrics:m,now}=scope;
@@ -80,8 +161,10 @@ function reminders(scope,board,funds,stores,records,unread) {
   const closed=active.filter(s=>operatingStatus(s)===3).length;
   const labels=[['novice',board.novice,'处于新手期'],['order_limited',board.limited,'有二审限单记录'],['banned',closed,'已封店']]
     .filter(([,n])=>n).map(([tag,n,name])=>`<a href="${shops({tag})}">${n} 家店${name}</a>`);
+  const fallback=tasks.length?'':empty;
+  const messages=scope.customer?`<div data-customer-reminder="${e(fallback)}" aria-live="polite">${customerReminder(scope,fallback)}</div>`:'';
   return `<section class="ops-panel overview-tasks"><h3>需要你处理</h3>
-    ${tasks.join('')||'<p>'+empty+'</p>'}</section>
+    ${tasks.join('')+messages||'<p>'+empty+'</p>'}</section>
     ${status.length||labels.length?`<div class="overview-sync">${status.join(' · ')}
       ${status.length&&latest?' · 最近成功读取 '+when(latest):''}
       ${labels.length?`<div>店铺状态 · ${labels.join(' · ')}</div>`:''}</div>`:''}`;

@@ -2,7 +2,7 @@ import {operationsEscape as e, sectionStatus, recordCount, shopState, states} fr
 import {healthSyncTime} from '../src/shop-health-model.js';
 import {appealCoverage, completeViolations, hasHealthRecords, hasOperatingLabels, healthScore, lastHealthSync, shopSyncTimes, linkCount, linkTotals, operatingStatus, orderLimits, reviewReplyState, reviewRow, shopBoard, storeLabels, violationRead} from './web-metrics.js';
 import {pages, pageUrl, listSizes, regionName, shopName, appealFilterLabel, appealOptions, latestViolation, isSevere,
-  punishments, matchesPenalty, violationReasons, knownAppeal, severityKnown} from './web-filters.js';
+  punishments, matchesPenalty, violationReasons, knownAppeal, severityKnown,customerUnreadCount} from './web-filters.js';
 import {penaltyOrder,violationCategory,violationTypeText} from './web-violation-groups.js';
 import {when, whenWithSeconds, label, badge, shopButton, shopCell, table, sortButton, pageButtons} from './web-table.js';
 import {shopPicker} from './web-shop-picker.js';
@@ -129,7 +129,7 @@ function filters(scope) {
   let extra = '';
   if (v.page === 'shops') {
     const tagged=hasOperatingLabels(v.shelved?shops:active);
-    extra = select('tag','全部标签',[['normal','正常经营'],
+    extra = select('tag','全部标签',[...(scope.customer&&!v.shelved?[['customer_unread','有未读客户消息']]:[]),['normal','正常经营'],
       ...(tagged?[['graduated','已出村'],['novice','未出村']]:[]),['order_limited',tagged?'限单':'每日上限或限单记录'],
       ...(!demo && tagged?[['limit_records','每日上限或限单记录']]:[]),
       ['second_review','二审提示'],['banned','封店'],...(demo?[['accu','ACCU']]:[]),['attention','需关注']])+
@@ -297,11 +297,25 @@ function scoreCell(shop,empty='—') {
   const warning = summary?.failedAt >= (score?.observedAt || 0) ? readWarning(summary,score?.observedAt) : '';
   return `<td><b>${display(score?.value??empty)}</b>${warning}</td>`;
 }
+export function customerCell(shop,customer){
+  const item=shop.customerUnread;
+  const count=customerUnreadCount(shop,customer);
+  if(count!==null)return (count?badge(String(count),'warning'):'0')+'<small>'+when(item.observedAt)+'</small>';
+  const reason=customer.offline?'更新中断':!item?'待同步':item.status==='ok'&&item.expiresAt<=customer.now?'已过期':({
+    login:'需登录商家后台',denied:'查看权限不足',limited:'平台限流',blocked:'需人工验证',failed:'读取失败',
+    unknown:'统计范围未确认',stale:'已过期'
+  })[item.status]||(item.scope==='unknown'?'统计范围未确认':'待更新');
+  const last=item?.scope==='shop'&&Number.isSafeInteger(item.count)&&item.count>=0&&item.observedAt>0&&item.observedAt<=customer.now
+    ?'<small>上次成功 '+item.count+' · '+when(item.observedAt)+'</small>':'';
+  return '— <small class="ops-warning">'+reason+'</small>'+last;
+}
+
 function shopsTable(scope, targets) {
   const management = scope.view.page === 'shops';
+  const customer=management&&!scope.view.shelved&&scope.customer;
   const extra=['违规记录','已读差评','违规最近同步','差评最近同步','违规与差评同步'];
   const head = management?['店铺','状态',['links','链接数量'],['sps','SPS'],['health','健康分'],['sync','最近同步'],
-    ['deposit','保证金'],'成长与限单',...extra,'操作']:['店铺 / 站点','健康分',...extra];
+    ['deposit','保证金'],...(customer?['客户消息未读']:[]),'成长与限单',...extra,'操作']:['店铺 / 站点','健康分',...extra];
   const rows = scope.visible.map(shop=>{
     const violations=violationRead(shop),reviews=shop.snapshot?.reviews;
     const edit=management && (scope.demo||targets?.has(shop.key)) && shop.sellerId
@@ -310,7 +324,9 @@ function shopsTable(scope, targets) {
     return `<tr><td>${shopCell(shop,{edit,management})}</td>
       ${management ? shopIndicators(shop,scope.demo,scope.now) : ''}
       ${scoreCell(shop)}
-      ${management ? '<td>'+syncLabel(shop,scope.now)+compactStatus(shop)+'</td>'+balanceCell(shop)+growthInfo(shop) : ''}
+      ${management ? '<td>'+syncLabel(shop,scope.now)+compactStatus(shop)+'</td>'+balanceCell(shop) : ''}
+      ${customer?`<td data-customer-site="${e(shop.key)}">${customerCell(shop,customer)}</td>`:''}
+      ${management?growthInfo(shop):''}
       <td>${recordCount(violations)}</td>
       <td>${display(reviews?.records?.length)}</td>
       <td>${sectionStatus(violations,when)}</td><td>${sectionStatus(reviews,when)}</td><td>${stateBadge(shop)}</td>
@@ -402,6 +418,7 @@ function emptyShopList(scope) {
     if(shops.some(s=>s.shelved))return '没有符合筛选条件的已搁置店铺，请调整筛选条件。';
     return '还没有已搁置的店铺。在「在用店铺」中搁置后，可在这里查看和还原。';
   }
+  if(view.page==='shops'&&view.tag==='customer_unread')return scope.customer.offline?'客户消息更新中断，正在等待重连。':'当前筛选范围内暂无已核实的未读客户消息。';
   if(view.page==='shops'&&stores.length)return '当前范围内的店铺均已搁置。';
   if(view.page==='violations')return '已读取的数据中暂无符合条件的记录。';
   if(view.page==='health'&&scope.demo)return '没有符合条件的店铺。换个筛选条件试试。';
@@ -419,7 +436,7 @@ function emptyShopList(scope) {
   return '没有符合条件的店铺，请重置筛选。';
 }
 
-function list(scope, targets) {
+export function list(scope, targets) {
   const {view:v, metrics:m, stores, total} = scope;
   const health = v.page === 'health', violations = v.page === 'violations';
   const header = {home:'店铺概览',shops:'已绑定店铺',health:'按店铺查看',violations:'违规明细'}[v.page];

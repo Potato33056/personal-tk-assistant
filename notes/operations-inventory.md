@@ -1,5 +1,11 @@
 # TK 运营中心全量盘点与执行顺序
 
+<a id="ops-unread-local-1223"></a>
+
+## 2026-12-23 · 无商家页同步第三阶段
+
+[客户未读与提醒](operations-same-account-handoff.md#ops-unread-local-1223)已接入本地扩展、模拟服务、大盘和店铺管理。独立于待回复差评、健康和商品开关。复用原有权限、接口和存储，无新增依赖。未打包或上线，不增加交付计数。
+
 <a id="ops-tabless-scheduling-1223"></a>
 
 ## 2026-12-23 · 无商家页同步第二阶段

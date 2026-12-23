@@ -119,13 +119,19 @@ async function registerLogin(tx,key,state,digest,at,active,health,product){
   await tx.query('UPDATE operations_shops SET metric_sync=$2 WHERE shop_key=$1',[key,JSON.stringify(state)]);
 }
 
-export async function reserveAuto(tx,key,bindingKey,deviceId,deviceDigest,now,input={}) {
+export async function automaticBinding(tx,key,bindingKey) {
   // Auto-discovery must not create a site or attach it to a different
   // grant. Refuse ambiguous memberships even if one grant matches.
-  const {rows}=await tx.query(`SELECT b.binding_key,b.shelved FROM operations_binding_sites l
+  const {rows}=await tx.query(`SELECT b.binding_key,b.shelved,b.revision FROM operations_binding_sites l
     JOIN operations_bindings b USING(binding_key) WHERE l.shop_key=$1 AND NOT b.revoked FOR SHARE OF b`,[key]);
   if(rows.length!==1 || rows[0].binding_key!==bindingKey)return {skipped:'unbound'};
   if(rows[0].shelved)return {skipped:'shelved'};
+  return {revision:rows[0].revision};
+}
+
+export async function reserveAuto(tx,key,bindingKey,deviceId,deviceDigest,now,input={}) {
+  const binding=await automaticBinding(tx,key,bindingKey);
+  if(binding.skipped)return binding;
   const {rows:[flags]}=await tx.query('SELECT health_enabled,product_auto_sync_enabled FROM operations_owner WHERE singleton=1 FOR SHARE');
   const {rows:[site]}=await tx.query(`SELECT ignored,started_at,finished_at,sync_batch->>'expiresAt' AS manual_until,
     auto_sync,metric_sync FROM operations_shops WHERE shop_key=$1 FOR UPDATE`,[key]);

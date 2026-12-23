@@ -27,7 +27,7 @@ const reason=error=>error.sellerPermission?'sellerPermission':error.scopeChanged
 // and reservation, never the catalog lease. The service coordinates profiles.
 // Never persist a tab as authority or put the device credential in UI state.
 export function createAutoSync({chrome,storedSession,request,discoverSellers,observeSeller,cachedSellers,
-  collect,checkReceipt,refreshRisks,now,readProducts=runAutomaticProducts,readMetric,runShort}) {
+  collect,checkReceipt,refreshRisks,now,readProducts=runAutomaticProducts,readMetric,runShort,shortAlarm=dueAlarm,shortRecovery}) {
   const jobs=new Map(),shortJobs=new Map();
   const account=c=>JSON.stringify([c.origin,c.username]);
   let tail=Promise.resolve(), generation=0;
@@ -42,13 +42,13 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
   }
   // Short and ordinary jobs may finish together. Keep the earliest wake-up.
   let scheduling=Promise.resolve();
-  function wakeAt(connection,version,at){
+  function wakeAt(connection,version,at,name=dueAlarm){
     if(!Number.isSafeInteger(at)||at<=0)return;
     const work=scheduling.then(async()=>{
-      const alarm=await chrome.alarms.get(dueAlarm);
+      const alarm=await chrome.alarms.get(name);
       await verify(connection,version);
       const when=Math.max(now()+60000,at);
-      if(!alarm||alarm.scheduledTime<=now()||alarm.scheduledTime>when)await chrome.alarms.create(dueAlarm,{when});
+      if(!alarm||alarm.scheduledTime<=now()||alarm.scheduledTime>when)await chrome.alarms.create(name,{when});
     });
     scheduling=work.catch(()=>{});
     return work;
@@ -68,10 +68,10 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
     const guard=fn=>async()=>{await check();await fn();await check();};
     return {...source,assertPage:guard(source.assertPage??source.assertCurrent),assertCurrent:guard(source.assertCurrent)};
   }
-  async function execute(connection,source,version,resumeMetrics,loginRefresh){
+  async function execute(connection,source,version,resumeMetrics,loginRefresh,job){
     const key=operationsShopKey(source.shop);
     let expires=Infinity;
-    const bound=guarded(connection,source,version,()=>expires);
+    const bound=guarded(connection,source,version,()=>job.pause?0:expires);
     await bound.assertCurrent();
     const receipt=await checkReceipt(connection,bound).catch(error=>{
       if(!error.uncertain)throw error;
@@ -175,17 +175,30 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
       await chrome.alarms.clear?.(recoveryAlarm);
     }
   }
-  function enqueue(connection,bound,version,resumeMetrics,afterHealth,loginRefresh){
+  function enqueue(connection,bound,version,resumeMetrics,afterHealth,loginRefresh,shortOnly){
     const scope=JSON.stringify([version,connection.credential,account(connection),bound.shop.bindingKey,operationsShopKey(bound.shop)]);
     let short=shortJobs.get(scope);
     if(runShort&&!short){
       const checked=guarded(connection,bound,version,()=>Infinity);
-      short=checked.assertCurrent().then(()=>runShort({connection,bound:checked,now}))
-        .then(result=>wakeAt(connection,version,result?.nextSyncAt))
-        .catch(error=>retryOnDisconnect(connection,error,version).catch(()=>{}))
-        .finally(()=>shortJobs.delete(scope));
+      const wake=at=>wakeAt(connection,version,at,shortAlarm);
+      short=checked.assertCurrent().then(()=>runShort({connection,bound:checked,now,resumeMetrics,
+        recover:()=>wakeAt(connection,version,now()+300000,shortRecovery)}))
+        .then(result=>{
+          const pause=result?.pause||(['blocked','limited'].includes(result?.skipped)?result.skipped:null);
+          if(pause&&jobs.has(scope))jobs.get(scope).pause=pause;
+          return wake(result?.nextSyncAt);
+        })
+        .catch(error=>{
+          if(reason(error)==='failed'||error.scopeChanged&&!error.sellerPermission)
+            return wake(now()+60000).catch(()=>{});
+        })
+        .finally(async()=>{
+          shortJobs.delete(scope);
+          if(shortRecovery&&!shortJobs.size)await chrome.alarms.clear(shortRecovery);
+        });
       shortJobs.set(scope,short);
     }
+    if(shortOnly)return short;
     const active=jobs.get(scope);
     if(active){
       // A tab event must not erase a confirmed binding queued behind an old check.
@@ -198,11 +211,13 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
     const job={};
     job.promise=tail.then(async()=>{
       await short;
-      const result=await execute(connection,bound,version,resumeMetrics,loginRefresh).catch(error=>{
+      if(job.pause)return [job.pause];
+      const result=await execute(connection,bound,version,resumeMetrics,loginRefresh,job).catch(error=>{
         if(!error.scopeChanged||error.status)throw error;
         return ['changed'];
       });
-      const follow=()=>execute(connection,job.next.bound,version,job.next.resumeMetrics,loginRefresh||job.next.loginRefresh);
+      if(job.pause)return [job.pause];
+      const follow=()=>execute(connection,job.next.bound,version,job.next.resumeMetrics,loginRefresh||job.next.loginRefresh,job);
       if(job.next?.afterHealth&&version===generation&&result.includes('unbound'))return follow();
       if(job.next?.loginRefresh&&!loginRefresh&&version===generation&&result.includes('interval'))return follow();
       // Do not lose a newly identified site to an older scan of the same binding.
@@ -228,9 +243,9 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
     return job.promise;
   }
 
-  async function scan(connection,{page,bound,resumeMetrics=false,afterHealth=false,loginRefresh=false,onLoginChecked}={}){
+  async function scan(connection,{page,bound,resumeMetrics=false,afterHealth=false,loginRefresh=false,onLoginChecked,shortOnly=false}={}){
     const version=generation;
-    const report=message=>notice(connection,version,message);
+    const report=message=>shortOnly?undefined:notice(connection,version,message);
     const sites=new Map(), tasks=[], names=[], issues=[];
     const add=source=>{
       const shop=source?.shop;
@@ -267,7 +282,7 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
       for(const source of sites.values()){
         const {shop}=source;
         names.push(shop.name ? shop.name+' · '+shop.region : shop.region);
-        tasks.push(afterHealth&&!source.documentId?['noDocument']:enqueue(connection,source,version,resumeMetrics,afterHealth,loginRefresh));
+        tasks.push(afterHealth&&!source.documentId?['noDocument']:enqueue(connection,source,version,resumeMetrics,afterHealth,loginRefresh,shortOnly));
       }
       if(!tasks.length){
         await report(labels[issues[0]||'page']);
@@ -275,7 +290,8 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
       }
       await report('正在核对 '+tasks.length+' 家店的同步授权和进度');
       const results=await Promise.all(tasks);
-      if(!issues.length&&!results.some(keys=>keys.some(key=>['busy','changed','failed','unconfirmed','limited','blocked'].includes(key))))
+      if(shortOnly)return {checked:tasks.length};
+      if(!issues.length&&!results.some(keys=>keys.some(key=>['busy','changed','failed','unconfirmed','limited','blocked','login'].includes(key))))
         await onLoginChecked?.();
       const label=key=>Object.hasOwn(labels,key)?labels[key]:labels.failed;
       const states=results.map((keys,i)=>names[i]+' · '+[...new Set(keys.map(label))].join(' · '));
@@ -283,7 +299,7 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
       return {checked:tasks.length};
     }catch(error){
       await retryOnDisconnect(connection,error,version).catch(()=>{});
-      await report(labels[reason(error)]).catch(()=>{});
+      if(!shortOnly)await report(labels[reason(error)]).catch(()=>{});
       return {skipped:reason(error)};
     }
   }

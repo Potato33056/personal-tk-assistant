@@ -8,6 +8,7 @@ import {getPromotionSnapshot,savePromotionSnapshot,invalidatePromotionSnapshot,c
 import {createPromotionExclusionStore} from './promotion-exclusions.js';
 import {readShopHealth,fetchShopHealthRequestInPage} from './shop-health-adapter.js';
 import {createOperationsBridge,readOperationsSession} from './operations-bridge.js';
+import {readCustomerUnread} from './operations-unread-read.js';
 import {discoverSellerPages,sameBrowserContext,sellerDocument} from './operations-seller-pages.js';
 import {createProductPages} from './operations-product-sync.js';
 import {readUiAppearance,uiAppearanceKeys} from './ui-appearance.js';
@@ -189,6 +190,7 @@ async function bindOperationsSeller(page){
 const isMerchant=url=>TKPagePolicy.resolve(url||'').canReadProducts;
 const operationsBridge=createOperationsBridge({
   chrome,
+  readUnread:readCustomerUnread,
   readHealth:(bound,options,accountScope)=>healthRead({...bound,assertCurrent:bound.assertPage},options,accountScope),
   isMerchant,
   discoverSellers:async()=>{await epochsReady;return discoverSellerPages(chrome,epochs,isMerchant);},

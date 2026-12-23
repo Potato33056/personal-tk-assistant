@@ -3,6 +3,7 @@ import {createShopSummarySync} from './operations-summary-sync.js';
 import {createProductRiskBridge} from './operations-product-risk.js';
 import {createPenaltyFlow} from './operations-penalty-flow.js';
 import {createAutoSync,autoStatusKey,dueAlarm,recoveryAlarm} from './operations-auto-sync.js';
+import {createUnreadSync,unreadAlarm,unreadRecovery} from './operations-unread-sync.js';
 
 const sessionKey = 'operationsAccountSession';
 const browserKey = 'operationsBrowserId';
@@ -99,7 +100,7 @@ async function operationsRequest(connection, route, input) {
   return response;
 }
 
-export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, readHealth, readMetric, isMerchant, discoverSellers, now = () => Date.now()}) {
+export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, readHealth, readMetric, readUnread, isMerchant, discoverSellers, now = () => Date.now()}) {
   const pending = new Map();
   const local = chrome.storage.local;
   const storedSession = () => readOperationsSession(chrome);
@@ -111,6 +112,10 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
     await chrome.alarms.clear(dueAlarm);
     await chrome.alarms.clear(recoveryAlarm);
     await chrome.alarms.clear(loginAlarm);
+    if(readUnread){
+      await chrome.alarms.clear(unreadAlarm);
+      await chrome.alarms.clear(unreadRecovery);
+    }
   }
   async function activateAlarm() {
     const minutes = HEALTH_SYNC_INTERVAL / 60000;
@@ -197,6 +202,7 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   const products=createProductRiskBridge({chrome,storedSession,request,bindSeller,isMerchant,now});
   const penalty=createPenaltyFlow({local,storedSession,request,now});
   const automatic=discoverSellers && createAutoSync({chrome,storedSession,request,discoverSellers,
+    runShort:readUnread&&createUnreadSync({chrome,request,read:readUnread}),shortAlarm:unreadAlarm,shortRecovery:unreadRecovery,
     observeSeller,cachedSellers,collect,checkReceipt,refreshRisks:products.refresh,now,readMetric});
   // An extension update can retain a login from before automatic scheduling.
   // Share a single probe. A legacy service can be upgraded while this worker is still running.
@@ -513,11 +519,12 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
 
   async function signIn(origin, route, input) {
     const browserId = (await chrome.storage.local.get(browserKey))[browserKey] || crypto.randomUUID();
-    const result = await operationsRequest({origin}, route, {...input, browserId});
+    const result = await operationsRequest({origin}, route, {...input, browserId,...(readUnread?{unreadVersion:1}:{})});
     if (!result?.username || !result.credential) throw new Error('登录未完成，请重新登录。');
     const previous = await storedSession();
     const next = {...stamp, origin, credential: result.credential, username: result.username};
     if(result.autoSyncVersion===1)next.autoSyncVersion=1;
+    if(readUnread&&result.unreadVersion===1)next.unreadVersion=1;
     const repeated=previous?.credential===next.credential&&accountKey(previous)===accountKey(next);
     if(automatic){
       if(!repeated||previous.loginRefresh)next.loginRefresh=true;
@@ -845,10 +852,13 @@ export function createOperationsBridge({chrome, bindSeller, bindCachedSeller, re
   }
 
   chrome.alarms?.onAlarm?.addListener(alarm => {
-    if (![alarmName,dueAlarm,recoveryAlarm,loginAlarm].includes(alarm.name)) return;
+    const shortOnly=alarm.name===unreadAlarm||alarm.name===unreadRecovery;
+    if(shortOnly&&(!automatic||!readUnread))return;
+    if(!shortOnly&&![alarmName,dueAlarm,recoveryAlarm,loginAlarm].includes(alarm.name))return;
     return (async () => {
       const connection = await storedSession();
-      if (connection) await trigger(connection,{alarm:true});
+      if(connection&&shortOnly)return automatic.scan(connection,{shortOnly:true});
+      if(connection)await trigger(connection,{alarm:true});
     })().catch(() => {});
   });
   async function resume(){

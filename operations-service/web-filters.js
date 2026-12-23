@@ -251,8 +251,21 @@ export function shelfConfirmed(target, overview) {
     binding.siteKeys.every(key => fresh.siteKeys.includes(key));
 }
 
-export function websiteScope(shops, input, now = Date.now(), {demo=false,quotes}={}) {
+// Customer messages have their own scope and clock, independent of health and reviews.
+export function customerUnreadCount(shop,customer){
+  const value=shop.customerUnread;
+  if(!Number.isFinite(customer?.now)||customer.offline||shop.shelved||value?.status!=='ok'||value.scope!=='shop'||
+    !Number.isSafeInteger(value.count)||value.count<0||!Number.isSafeInteger(value.observedAt)||
+    value.observedAt<=0||value.observedAt>customer.now||!Number.isSafeInteger(value.expiresAt)||
+    value.expiresAt<=customer.now)return null;
+  return value.count;
+}
+
+export function websiteScope(shops, input, now = Date.now(), {demo=false,quotes,customer}={}) {
   const view = {...input, shop:shopKey(shops,input.shop)};
+  if(demo)customer=undefined;
+  if(!customer&& !demo && shops.some(s=>s.customerUnread))customer={now};
+  if(view.tag==='customer_unread'&&(view.shelved||!customer))view.tag='';
   // Public store links carry a seller ID. Only a unique match is a shortcut.
   // The picker uses a site key and must keep the user's current filters.
   if (view.page==='deposits' && view.shop!==input.shop && !view.withdraw) {
@@ -278,6 +291,7 @@ export function websiteScope(shops, input, now = Date.now(), {demo=false,quotes}
     if ((view.kind==='low' || view.storeKind==='low') && lowScore(shop,now)!==true) return false;
     if (view.page==='shops' && view.sync && syncAge(shop,now)!==view.sync) return false;
     if (view.tag) {
+      if(view.tag==='customer_unread')return customerUnreadCount(shop,customer)>0;
       const tags = storeLabels(shop,demo,now);
       if (byHistory && (shop.ignored || !orderLimits(shop).relevant)) return false;
       if (view.tag === 'order_limited' && !byHistory && (shop.ignored || !tags.limited)) return false;
@@ -323,7 +337,7 @@ export function websiteScope(shops, input, now = Date.now(), {demo=false,quotes}
   const total = rows.length, pageCount = Math.max(1, Math.ceil(total/size));
   view.index = Math.min(view.index || 1, pageCount);
   const visible = rows.slice((view.index-1)*size, view.index*size);
-  return {view, shops, active, matched, stores, rows, visible, size, total, pageCount, metrics, allMetrics, healthGroups, byStore, now, demo, history};
+  return {view, shops, active, matched, stores, rows, visible, size, total, pageCount, metrics, allMetrics, healthGroups, byStore, now, demo, history,customer};
 }
 
 export function latestViolation(shop) {

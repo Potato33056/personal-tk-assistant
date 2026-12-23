@@ -10,6 +10,7 @@ import {Pool} from 'pg';
 import {HEALTH_BATCH_SIZE, HEALTH_SYNC_INTERVAL, OPERATIONS_SECTIONS, accountReviewHealth, accountViolationHealth, mergeOperationsSnapshot, operationsShopKey, operationsSnapshot, sharedHealthSnapshot, violationHealth} from '../src/operations-model.js';
 import {acceptHealthBatch} from './health-batches.mjs';
 import {reserveAuto,releaseAuto,liveAuto,readReceipt,rememberSellerType} from './auto-sync.mjs';
+import {reserveUnread,finishUnread,publicUnread,unreadOverview,unreadVersion} from './customer-unread.mjs';
 import {operationsEscape} from '../src/operations-ui.js';
 import {productImageAddress} from '../src/operations-product-fingerprint.js';
 import {startShopSummary, finishShopSummary} from './shop-summary.mjs';
@@ -126,15 +127,16 @@ async function linkSite(tx, bindingKey, shopKey) {
   const prior = await tx.query(`SELECT 1 FROM operations_binding_sites JOIN operations_bindings USING (binding_key)
     WHERE shop_key = $1 AND revoked LIMIT 1`, [shopKey]);
   if (prior.rows.length) throw fail(409, '请使用原店铺授权重新绑定，其他授权不能接收历史记录。');
-  await tx.query('UPDATE operations_shops SET auto_sync=NULL WHERE shop_key=$1 AND auto_sync IS NOT NULL',[shopKey]);
+  await tx.query(`UPDATE operations_shops SET auto_sync=NULL,metric_sync=metric_sync-'customerUnread'
+    WHERE shop_key=$1 AND (auto_sync IS NOT NULL OR metric_sync ? 'customerUnread')`,[shopKey]);
   await tx.query('UPDATE operations_bindings SET revision = revision + 1 WHERE binding_key = $1', [bindingKey]);
 }
 
-async function overview(db, fixtureMode, web, at,markers=false,penalty) {
+async function overview(db, fixtureMode, web, at,markers=false,penalty,unreadSession) {
   const {rows} = await db.query(`SELECT o.health_enabled,
     (SELECT json_agg(s ORDER BY s.bound_at, s.shop_key) FROM (
       SELECT shop_key, seller_id, region, origin, name, bound_at, ignored, snapshot,
-        ${web?'web_remark, web_remark_revision, avatar_url,':''}
+        ${web?"web_remark, web_remark_revision, avatar_url, metric_sync->'customerUnread' AS customer_unread,":''}
         ${markers?'deposit_mark_at, deposit_mark_revision,':''}
         metric_sync->'sellerType' AS seller_type, metric_sync->>'depositIssue' AS deposit_issue,
         CASE WHEN NOT $1::boolean THEN summary - 'funds' - 'deposit'
@@ -159,12 +161,18 @@ async function overview(db, fixtureMode, web, at,markers=false,penalty) {
       shelved:g.shelved, manageable, canUnbind:manageable && !g.shelved};
   });
   const owners=markers?new Map(bindings.map(b=>[b.bindingKey,b])):null;
+  const unreadItems=[];
   const visible = (shops || []).flatMap(shop => {
     const active = memberships.get(shop.shop_key);
     if (!active) return [shopRecord(shop,false,false,at)]; // Legacy snapshot, no confirmed link yet.
     if (!active.length) return []; // Keep history hidden until this authorization is restored.
     const item=shopRecord(shop, active.every(grant => grant.shelved), web, at, fixtureMode);
     if(web) {
+      if(!item.shelved&&active.length===1&&sellerGrant(active[0].binding_key)){
+        const unread=publicUnread(shop.customer_unread,active[0].binding_key,at);
+        if(unread)item.customerUnread=unread;
+        if(unreadSession)unreadItems.push({key:item.key,bindingKey:active[0].binding_key,revision:active[0].revision,customerUnread:unread});
+      }
       // A legacy shelf has no timestamp. Do not guess from the binding or
       // the latest sync, or attribute a time to a site with multiple owners.
       if(item.shelved && active.length===1 && sellerGrant(active[0].binding_key)) {
@@ -189,7 +197,8 @@ async function overview(db, fixtureMode, web, at,markers=false,penalty) {
   // Only the website's operational total excludes shelved grants.
   const included=web ? visible.filter(s=>!s.shelved) : visible;
   const summary={...accountViolationHealth(included),...accountReviewHealth(included,at)};
-  return {healthEnabled, shops:visible, ...(Object.keys(summary).length ? {summary} : {}), ...(bindings.length ? {bindings} : {})};
+  return {healthEnabled, shops:visible, ...(Object.keys(summary).length ? {summary} : {}), ...(bindings.length ? {bindings} : {}),
+    ...(unreadSession?{customerUnreadAt:at,customerUnreadVersion:unreadVersion(unreadSession,unreadItems)}:{})};
 }
 
 async function lockBindingSites(tx,bindingKey,revision,allowed=()=>true) {
@@ -250,7 +259,8 @@ async function changeBinding(tx, input, unbind, now, proof) {
   if (!bindingKey || typeof bindingKey !== 'string' || !Number.isSafeInteger(revision) || revision < 0 ||
       (!unbind && typeof shelved !== 'boolean')) throw fail(400, '请核对店铺授权和操作。');
   const keys=await lockBindingSites(tx,bindingKey,revision,grant=>unbind?!grant.shelved:grant.shelved!==shelved);
-  await tx.query('UPDATE operations_shops SET auto_sync=NULL WHERE shop_key=ANY($1::text[]) AND auto_sync IS NOT NULL',[keys]);
+  await tx.query(`UPDATE operations_shops SET auto_sync=NULL,metric_sync=metric_sync-'customerUnread'
+    WHERE shop_key=ANY($1::text[]) AND (auto_sync IS NOT NULL OR metric_sync ? 'customerUnread')`,[keys]);
   if (unbind) {
     await tx.query('UPDATE operations_bindings SET revoked = true, revision = revision + 1, removal_proof = $2 WHERE binding_key = $1', [bindingKey,proof??null]);
     // Refuse late finishes without deleting snapshots, clocks or the site's own ignore flag.
@@ -542,9 +552,11 @@ export async function createOperationsService({db, webOrigin, username, password
     await tx.query(`UPDATE operations_shops SET sync_device = NULL, sync_batch = NULL
       WHERE sync_device = $1 AND finished_at IS NULL`, [id]);
     await tx.query("UPDATE operations_shops SET auto_sync=NULL WHERE auto_sync->>'deviceId'=$1",[id]);
+    await tx.query(`UPDATE operations_shops SET metric_sync=metric_sync #- '{customerUnread,ticket}'
+      WHERE metric_sync->'customerUnread'->'ticket'->>'deviceId'=$1`,[id]);
   }
 
-  async function startDeviceSession(tx, username, browserId) {
+  async function startDeviceSession(tx, username, browserId, unreadVersion) {
     if (browserId !== undefined && (typeof browserId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(browserId))) {
       throw fail(400, '浏览器标识无效。');
     }
@@ -555,7 +567,8 @@ export async function createOperationsService({db, webOrigin, username, password
       ON CONFLICT (id) DO UPDATE SET digest = EXCLUDED.digest, expires_at = EXCLUDED.expires_at`,
       [id, hash(credential), username, stamp, stamp + deviceSessionLifetime]);
     if (browserId) await cancelDeviceReads(tx, id);
-    return {credential, username,unbindReceipt:true,autoSyncVersion:1,...(embeddedSelection?{[selection.owner?'selectionOwner':'selectionSample']:true}:{})};
+    return {credential, username,unbindReceipt:true,autoSyncVersion:1,...(unreadVersion===1?{unreadVersion:1}:{}),
+      ...(embeddedSelection?{[selection.owner?'selectionOwner':'selectionSample']:true}:{})};
   }
 
   const handle = async (req, res) => {
@@ -684,7 +697,8 @@ export async function createOperationsService({db, webOrigin, username, password
         }
         if (pathname === '/api/v1/device/product-flags') return await replyRead(productFlags(db));
         if (pathname === '/api/v1/device/health') {
-          return await replyRead({healthEnabled:(await findOwner()).health_enabled,autoSyncVersion:1});
+          const unread=new URL(req.url,webOrigin).searchParams.get('unreadVersion')==='1';
+          return await replyRead({healthEnabled:(await findOwner()).health_enabled,autoSyncVersion:1,...(unread?{unreadVersion:1}:{})});
         }
         if(pathname==='/api/v1/finance/rates'&&referenceRates&&!fixtureMode) {
           const params=new URL(req.url,webOrigin).searchParams;
@@ -693,7 +707,13 @@ export async function createOperationsService({db, webOrigin, username, password
           return await replyRead(referenceRates(codes.split(',')));
         }
         if (pathname === '/api/v1/overview' || pathname === '/api/v1/device/overview') {
-          const result=await overview(db, fixtureMode, !deviceRoute, now(),ownerMarkers&&!deviceRoute,evidenceSource);
+          const params=new URL(req.url,webOrigin).searchParams;
+          if(params.get('view')==='customerUnread'){
+            if(deviceRoute)throw fail(403,'请登录网页查看未读统计。');
+            return await replyRead(unreadOverview(db,hash(cookie),params.get('version'),now,sellerGrant),true);
+          }
+          const unreadSession=!deviceRoute&&req.headers['x-xinggui-unread']==='1'?hash(cookie):undefined;
+          const result=await overview(db, fixtureMode, !deviceRoute, now(),ownerMarkers&&!deviceRoute,evidenceSource,unreadSession);
           if(localPublishing&&!deviceRoute)result.publishingSample=true;
           if(localCsv&&!deviceRoute&&result.bindings?.length)result.csvSample=true;
           if(!fixtureMode&&!deviceRoute&&result.shops.length){
@@ -899,7 +919,7 @@ export async function createOperationsService({db, webOrigin, username, password
           if (!source?.username || !(deadline > now())) throw invalid();
           await tx.query(`UPDATE operations_sessions SET handoff_digest = NULL, handoff_expires_at = NULL
             WHERE handoff_digest = $1`, [digest]);
-          const result = await startDeviceSession(tx, source.username, input.browserId);
+          const result = await startDeviceSession(tx, source.username, input.browserId,input.unreadVersion);
           if (!(deadline > now())) throw invalid();
           return result;
         });
@@ -907,7 +927,7 @@ export async function createOperationsService({db, webOrigin, username, password
       }
       if (deviceLogin) {
         const user = await authenticate(input);
-        return json(200, await db.transaction(tx => startDeviceSession(tx, user, input.browserId)));
+        return json(200, await db.transaction(tx => startDeviceSession(tx, user, input.browserId,input.unreadVersion)));
       }
       if (pathname === '/api/v1/device/logout') {
         await db.transaction(async tx => {
@@ -1028,6 +1048,17 @@ export async function createOperationsService({db, webOrigin, username, password
         changedShops(keys);
         if(ignored)penalty?.invalidate(keys);
         return json(200, {ok: true});
+      }
+      if((input?.task!==undefined||input?.unreadVersion!==undefined||input?.unreadShop!==undefined)&&
+          ['/api/v1/device/auto/start','/api/v1/device/auto/finish','/api/v1/device/summary/status'].includes(pathname)){
+        if(input.task!=='customerUnread'||input.unreadVersion!==1)throw fail(400,'请核对未读统计版本。');
+        if(pathname.endsWith('/start')){
+          const shop=sellerIdentity(input.unreadShop);
+          if(!sellerGrant(shop.bindingKey))return json(200,{skipped:'unbound'});
+          return json(200,await saveWithSession((tx,time)=>reserveUnread(tx,operationsShopKey(shop),shop.bindingKey,
+            device.id,deviceDigest,time,input.resumeMetrics===true)));
+        }
+        return json(200,await saveWithSession((tx,time)=>finishUnread(tx,input,deviceDigest,time,pathname.endsWith('/status'))));
       }
       if(pathname==='/api/v1/device/auto/start'){
         const shop=sellerIdentity(input?.shop);

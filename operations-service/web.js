@@ -1,6 +1,6 @@
 import {pages, pageUrl, pathFor, readView, websiteScope, shelfTargets, shelfConfirmed,restrictedPages} from './web-filters.js';
-import {renderWebsite} from './web-dashboard.js';
-import {nextOverviewChange,overview} from './web-overview.js';
+import {renderWebsite,customerCell,list} from './web-dashboard.js';
+import {nextOverviewChange,overview,customerClock,customerReminder,watchCustomerUnread} from './web-overview.js';
 import {downloadCsv} from './web-csv.js';
 import {mountRowSelection} from './web-export.js';
 import {confirmShelf, editShopRemark, handleDetails, openDialog} from './web-details.js';
@@ -38,6 +38,7 @@ const pluginStatus = document.querySelector('#plugin-login-status');
 let data, scope, examples, busy = false;
 let quoteTimer;
 let overviewTimer;
+let stopCustomer;
 let storeDetails=false;
 let healthMore;
 let csvDownload;
@@ -118,7 +119,8 @@ async function request(route, input, sampleAdRevision) {
     const options = input === undefined ? {} : {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(input)
     };
-    if (route.startsWith('shops/') || route==='finance/mark' || route.startsWith('keywords/') || route.startsWith('publishing/') || route.startsWith('selection/') ||
+    if(route==='overview')options.headers={'X-Xinggui-Unread':'1'};
+    if (route.startsWith('overview?view=customerUnread') || route.startsWith('shops/') || route==='finance/mark' || route.startsWith('keywords/') || route.startsWith('publishing/') || route.startsWith('selection/') ||
         route.startsWith('advertising/') || (route === 'overview' && (shelfBlocked||markBlocked||remarkBlocked)))
       options.signal = AbortSignal.timeout(15_000);
     if(Number.isSafeInteger(sampleAdRevision)&&route.startsWith('advertising/')&&options.headers)
@@ -134,6 +136,7 @@ async function request(route, input, sampleAdRevision) {
 }
 
 function signedOut(message = '', explicit = true) {
+  stopCustomer?.();
   clearTimeout(quoteTimer);
   csvDownload?.abort();
   navigationSession++;
@@ -219,7 +222,7 @@ function scheduleOverview(current) {
     const panel=host.querySelector('.overview');
     if(scope!==current||!panel||!data)return;
     const focused=panel.contains(document.activeElement)?document.activeElement.getAttribute('href'):null;
-    scope=websiteScope(current.shops,current.view,Date.now());
+    scope=websiteScope(current.shops,current.view,Date.now(),{customer:customerClock(data)});
     scope.healthEnabled=data.healthEnabled;
     panel.outerHTML=overview(scope);
     if(focused)Array.from(host.querySelectorAll('.overview a')).find(a=>a.getAttribute('href')===focused)?.focus({preventScroll:true});
@@ -337,7 +340,57 @@ function scheduleQuotes(snapshot,current) {
   current.loadingRates=quotes.key!==key||!quotes.next;
   void refresh();
 }
+function paintCustomer(){
+  const customer=customerClock(data);
+  scope.customer=customer;
+  const slot=host.querySelector('[data-customer-reminder]');
+  if(slot){
+    const html=customerReminder(scope,slot.dataset.customerReminder);
+    if(slot.innerHTML!==html){
+      const focused=slot.contains(document.activeElement);
+      slot.innerHTML=html;
+      if(focused)slot.querySelector('a')?.focus({preventScroll:true});
+    }
+    return;
+  }
+  if(scope.view.tag==='customer_unread'){
+    // An interruption can temporarily empty the list. Keep the requested
+    // page and table scroll until confirmed rows return.
+    const view={...scope.view,index:readView(new URL(location.href)).index};
+    const next=websiteScope(data.shops,view,scope.now,{customer});
+    if(next.total!==scope.total||next.rows.some((shop,i)=>shop!==scope.rows[i])||!next.total){
+      const table=host.querySelector('.web-paged-table');
+      const focus=table.contains(document.activeElement);
+      const saved=scope.customerPosition||{positions:tablePositions(),top:window.scrollY};
+      scope.customerPosition=next.total?null:saved;
+      Object.assign(scope,next);
+      const template=document.createElement('template');
+      template.innerHTML=list(scope,targets);
+      table.replaceWith(template.content.querySelector('.web-paged-table'));
+      host.querySelector('[data-shelf-tab=""]').textContent=template.content.querySelector('[data-shelf-tab=""]').textContent;
+      updateWriteButtons();
+      if(focus)host.querySelector('.web-paged-table [aria-current="page"]')?.focus({preventScroll:true});
+      restoreTables(saved.positions);
+      window.scrollTo(0,saved.top);
+      return;
+    }
+  }
+  const visible=new Map(scope.visible.map(shop=>[shop.key,shop]));
+  for(const cell of host.querySelectorAll('[data-customer-site]')){
+    const html=customerCell(visible.get(cell.dataset.customerSite),customer);
+    if(cell.innerHTML!==html)cell.innerHTML=html;
+  }
+}
+function scheduleCustomer(immediate=false){
+  stopCustomer?.();
+  if(busy||document.hidden||!scope?.customer||!data?.shops.length||!customerClock(data)||
+     !(scope.view.page==='home'||scope.view.page==='shops'&&!scope.view.shelved))return;
+  if(immediate)paintCustomer();
+  stopCustomer=watchCustomerUnread(data,request,{paint:paintCustomer,refresh:()=>run('refresh'),
+    expired:()=>signedOut('网页登录已失效，请重新登录。')},immediate);
+}
 document.addEventListener('visibilitychange',()=>{
+  scheduleCustomer(true);
   if(document.hidden||!data||!scope?.valuationByCard)return;
   if(expireQuotes(data.quotes))render();
   else scheduleQuotes(data,scope);
@@ -374,7 +427,7 @@ function render(catalogMessage = '', ready) {
     scope.shops===shops && scope.overviewShops===data.shops ? scope.openPayouts : null;
   const chosen=scope?.shops===shops&&scope.view.page===view.page?scope.chosen:null;
   expireQuotes(data.quotes);
-  scope = websiteScope(shops, view, now, {demo,quotes:data.quotes});
+  scope = websiteScope(shops, view, now, {demo,quotes:data.quotes,customer:customerClock(data)});
   scope.healthEnabled=data.healthEnabled;
   scheduleQuotes(data,scope);
   scheduleOverview(scope);
@@ -408,6 +461,7 @@ function render(catalogMessage = '', ready) {
     guest:data.guest,hasPluginSite:!!pluginSite,publishingSample:data.publishingSample===true,
     advertisingSample:data.advertisingSample===true,adDetached:data.sampleAdScope?.ids?.length===0});};
   paint();
+  scheduleCustomer();
   if(scope.ownerExport)mountRowSelection(host,scope);
   const ads=host.querySelector('[data-advertising]');
   const center=host.querySelector('[data-ad-center]');
@@ -610,6 +664,7 @@ async function run(action, target) {
   if (action === 'enable-health' && (session.hidden || healthGuide.hidden || data?.healthEnabled !== false)) return;
   csvDownload?.abort();
   busy = true;
+  stopCustomer?.();
   updateWriteButtons();
   retry.hidden = true;
   status.classList.remove('error');
@@ -668,8 +723,10 @@ async function run(action, target) {
       receipt=await request('finance/mark',marker);
     }
     status.textContent = editing?'正在核对店铺备注…':marking?'正在核对提取标记…':shelf ? '正在核对授权和站点状态…' : '正在读取店铺数据…';
+    const started=Date.now();
     const result = await request('overview');
     if (!Array.isArray(result?.shops) || typeof result.healthEnabled !== 'boolean') throw new Error('无法确认店铺列表，请刷新后重试。');
+    result.customerStarted=started;
     if (shelf && !shelfConfirmed(target,result)) throw new Error('授权或站点状态未确认。');
     if(marking&&!markConfirmed(marker,receipt,result))throw new Error('提取标记未确认。');
     if(editing&&!confirmedRemark(target,receipt,result))throw new Error('店铺备注未确认。');
@@ -731,6 +788,7 @@ async function run(action, target) {
     }
   } finally {
     busy = false;
+    scheduleCustomer();
     updateWriteButtons();
     if ((shelf||marking||editing) && data) {
       status.tabIndex = -1;

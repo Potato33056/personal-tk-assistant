@@ -440,7 +440,9 @@ main.operations {
 .web-store-list td[data-sps=good] { color:var(--good) }
 .web-store-list td[data-sps=danger] { color:var(--danger) }
 .web-store-badges { display:flex; gap:4px; align-items:center; flex-wrap:wrap; min-width:148px; max-width:296px }
-.web-store-list:not(:has([data-store-details]:checked)) .web-records :is(th,td):nth-child(n+8):not(:last-child),
+.web-store-list .web-records:has([data-customer-site]) :is(th,td):nth-child(8) { text-align:right; font-variant-numeric:tabular-nums }
+.web-store-list:not(:has([data-store-details]:checked)) .web-records :is(th,td):nth-child(n+9):not(:last-child),
+.web-store-list:not(:has([data-store-details]:checked)) .web-records:not(:has([data-customer-site])) :is(th,td):nth-child(8),
 .web-store-list:not(:has([data-store-details]:checked)) .web-store-normal,
 .web-store-list:has([data-store-details]:checked) .web-short-status { display:none }
 .operations .web-health-controls { display:block; padding-block:12px; margin:0; background:var(--surface) }
