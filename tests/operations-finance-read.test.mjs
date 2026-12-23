@@ -475,6 +475,39 @@ test('local sellers skip even detail retries before passport while funds still l
   assert.deepEqual(paths(unknown.calls),['common/get']);
 });
 
+test('only a matching seller can supply a missing type, and an omitted field cannot erase a confirmed type',async()=>{
+  const types=[];
+  const source={...independent,onSellerType:type=>types.push(type)};
+  const fixture=fields=>path=>path.endsWith('common/get')?{seller:{...identity,...fields}}:undefined;
+  for(const group of ['identity','deposit','funds']){
+    await run(group,fixture({shop_type:'2',seller_type:null}),source).result;
+    await assert.rejects(run(group,fixture({seller_id:'999'}),source).result,{scopeChanged:true});
+    const conflict=run(group,fixture({seller_type:2}),{...source,shop:{...shop,sellerType:1}});
+    await assert.rejects(conflict.result,{scopeChanged:true});
+    assert.equal(conflict.calls.length,1);
+  }
+  assert.deepEqual(types,[2,2,2]);
+  const missing=fixture({seller_type:undefined,shop_biz_type:5});
+  await assert.rejects(run('deposit',missing,source).result,{depositIssue:'seller_type'});
+  const local=run('deposit',missing,{...source,shop:{...shop,sellerType:2}});
+  assert.equal(await local.result,null);
+  assert.equal(local.calls.length,0);
+  const cross=await run('deposit',missing,{...source,shop:{...shop,sellerType:1}},['deposit']).result;
+  assert.equal(cross.deposit_account.sale_type,1);
+});
+
+test('a local type seen in a stale document cannot be reported after the final seller check fails',async()=>{
+  const types=[];
+  let checks=0;
+  const source={...independent,onSellerType:type=>types.push(type),assertCurrent:async()=>{
+    if(++checks===2)throw Object.assign(Error(),{scopeChanged:true});
+  }};
+  const attempt=run('deposit',()=>({seller:{...identity,seller_type:2}}),source);
+  await assert.rejects(attempt.result,{scopeChanged:true});
+  assert.deepEqual(types,[]);
+  assert.deepEqual(paths(attempt.calls),['common/get']);
+});
+
 test('130–131: unknown subject or sale type stops, unopened is zero, opened needs a real balance',async()=>{
   for (const [seller,expected] of [[{seller_type:1,shop_biz_type:5},1],[{shop_type:'1'},1]]) {
     const {calls,result} = run('deposit',path=>path.endsWith('common/get') ?

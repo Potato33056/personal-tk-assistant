@@ -172,6 +172,7 @@ async function bindOperationsSeller(page){
     await page.assertCurrent();
     if(actual.sellerId!==shop.sellerId||actual.region!==shop.region||merchantApiOrigin(actual)!==shop.origin||actual.bindingKey!==shop.bindingKey||
         (shop.sellerType && actual.sellerType && actual.sellerType!==shop.sellerType))throw scopeError('店铺或地区已切换。');
+    if(actual.sellerType)shop.sellerType=actual.sellerType;
   };
   await page.assertCurrent();
   const explicit=new URL(page.url).searchParams.get('oec_seller_id');

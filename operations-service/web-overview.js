@@ -4,7 +4,7 @@ import {accountReviewHealth, currentReading, operationsTimestamp} from '../src/o
 import {appealCoverage, completeViolations, formatReviewRate, lastSync, operatingStatus, replyCoverage, reviewReplyState, shopBoard, windowReviewCount} from './web-metrics.js';
 import {when} from './web-table.js';
 import {homeDeposits} from './web-finance.js';
-import {financeSyncInfo,isLocalShop} from './web-money.js';
+import {financeSyncInfo,depositNote} from './web-money.js';
 import {charts, deadlineText, riskSeries} from './web-charts.js';
 import {icon} from './web-shell.js';
 import {demoReviewRate} from './web-demo.js';
@@ -71,7 +71,7 @@ function reminders(scope,board,funds,stores,records,unread) {
   const empty=!active.length?'当前范围没有在用店铺':gaps.length?'已核实的记录中暂无待办，部分数据待核对':'暂无待处理事项';
   const shops=opts=>link('shops',{...stores,...opts});
   const failed=active.filter(incompleteAttempt).length;
-  const latest=active.reduce((t,s)=>Math.max(t,lastSync(s),isLocalShop(s)?0:s.summary?.deposit?.observedAt||0,s.summary?.funds?.observedAt||0),0);
+  const latest=active.reduce((t,s)=>Math.max(t,lastSync(s),depositNote(s)?0:s.summary?.deposit?.observedAt||0,s.summary?.funds?.observedAt||0),0);
   const status=[scope.healthEnabled===false&&'健康统计未开启，已有数据按上次读取时间展示',
     gaps.length&&'待核对 · '+gaps.join('、'),failed&&failed+' 家最近读取失败或不完整',
     board.stale&&`<a href="${shops({sync:'stale'})}">${board.stale} 家店超过 30 天没更新数据</a>`,
@@ -89,7 +89,7 @@ function reminders(scope,board,funds,stores,records,unread) {
 
 function incompleteAttempt(shop) {
   const {deposit:stored,funds,...other}=shop.summary??{};
-  const deposit=isLocalShop(shop)?undefined:stored;
+  const deposit=depositNote(shop)?undefined:stored;
   return Object.values(other).some(x=>x?.failedAt || Object.keys(x?.fieldObservedAt??{}).length) ||
     Object.values(shop.snapshot??{}).some(x=>['partial','failed'].includes(x?.attempt)) ||
     [deposit,funds].some(entry=>financeSyncInfo({entry,account:entry?.value?.deposit_account}).notices.length) ||
@@ -156,7 +156,7 @@ export function overview(scope) {
   const severe=rows=>rows.filter(({record})=>isSevere(record)).length;
   const partial=stores.filter(s=>lastSync(s) && (incompleteAttempt(s)||!appealCoverage(s,scope.now)||!replyCoverage(s,scope.now)||
     ['growth','deposit','funds'].some(key=>{
-      if(key==='deposit'&&isLocalShop(s))return false;
+      if(key==='deposit'&&depositNote(s))return false;
       const entry=s.summary?.[key];
       return !entry?.observedAt || !currentReading(entry,scope.now) ||
         Object.values(entry.fieldObservedAt??{}).some(observedAt=>!currentReading({observedAt},scope.now));

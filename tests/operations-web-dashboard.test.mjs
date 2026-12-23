@@ -8,6 +8,7 @@ import {reviewOverview,overview,nextOverviewChange} from '../operations-service/
 import {reviewRow,reviewReplyState,shopBoard} from '../operations-service/web-metrics.js';
 import {deadlineStamp,deadlineText,riskSeries} from '../operations-service/web-charts.js';
 import {renderWebsite} from '../operations-service/web-dashboard.js';
+import {summaryTimes} from '../operations-service/web-details.js';
 import {pageButtons,when} from '../operations-service/web-table.js';
 
 const now=Date.parse('2026-12-14T16:00:01Z');
@@ -66,6 +67,36 @@ test('T01–T04: zeros, shop labels and sync gaps never turn into action links',
   assert.equal(known.match(/去处理/g)?.length,1);
   assert.match(known,/其中 3 天内截止 1 条/);
   assert.match(known,/待核对 · 申诉 1 家/);
+});
+
+test('unconfirmed seller type hides old deposit readings without masking other failures',()=>{
+  const s=checkedShop();
+  s.depositIssue='seller_type';
+  s.summary.funds={observedAt:now,value:{funds:{payouts:[]}}};
+  s.summary.deposit={observedAt:now,failedAt:now,value:{deposit_currency:'CNY',deposit_balance:'987',
+    deposit_account:{opened:true,enough:false,margin_payable_amount:'25'}}};
+  const board=overview(query([s]));
+  assert.match(board,/部分同步 0 家/);
+  assert.match(board,/待核对 · 保证金 1 家/);
+  for(const output of [board,summaryTimes(s)]){
+    assert.match(output,/店铺类型待确认/);
+    assert.doesNotMatch(output,/本土店无需缴纳保证金|要补缴|987\.00|读取失败|沿用上次/);
+  }
+  s.summary.funds.failedAt=now;
+  assert.match(overview(query([s])),/1 家最近读取失败或不完整/);
+  delete s.summary.funds.failedAt;
+  s.sellerType=1;
+  for(const [issue,label] of [['denied',/保证金权限不足/],['request',/保证金请求失败/]]){
+    s.depositIssue=issue;
+    for(const output of [overview(query([s])),summaryTimes(s)]){
+      assert.match(output,label);
+      assert.match(output,/沿用上次/);
+      assert.doesNotMatch(output,/店铺类型待确认|要补缴/);
+    }
+  }
+  s.sellerType=2;
+  assert.match(summaryTimes(s),/本土店无需缴纳保证金/);
+  assert.doesNotMatch(summaryTimes(s),/保证金请求失败|沿用上次/);
 });
 
 test('T17: an independently retained payout can go stale without a failed attempt',()=>{

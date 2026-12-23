@@ -4,7 +4,7 @@ import {violationAdvice} from './web-violation-advice.js';
 import {suggestionContent} from '../src/shop-health-suggestion.js';
 import {shopName, officialName, shopCode, regionName, appealLabel, isPending, isSevere, records, pageUrl, listSizes} from './web-filters.js';
 import {healthScore,reviewReplyState,uniqueRecords,violationRead} from './web-metrics.js';
-import {isLocalShop,localDepositNote} from './web-money.js';
+import {depositNote,depositFailure} from './web-money.js';
 import {badge,when} from './web-table.js';
 import {deadlineStamp, deadlineText} from './web-charts.js';
 import {picture} from './web-products.js';
@@ -30,14 +30,16 @@ const retainedLabels = {shop_name:'店名', shop_code:'店码', shop_status:'经
 export function summaryTimes(shop) {
   const rows = [];
   for (const [group,label] of Object.entries(syncGroups)) {
-    if(group==='deposit'&&isLocalShop(shop)){
-      rows.push(field(label,localDepositNote));
+    const note=group==='deposit'&&depositNote(shop);
+    if(note){
+      rows.push(field(label,note));
       continue;
     }
     const entry = shop.summary?.[group];
     if (!entry) continue;
     const ok = when(entry.observedAt);
-    const warning = entry.failedAt ? `<small class="ops-warning">${when(entry.failedAt)} 读取失败${entry.observedAt ? ' · 沿用上次' : ''}</small>` : '';
+    const failure=group==='deposit'&&depositFailure(shop);
+    const warning = entry.failedAt ? `<small class="ops-warning">${when(entry.failedAt)} ${failure||'读取失败'}${entry.observedAt ? ' · 沿用上次' : ''}</small>` : '';
     rows.push(`<dt>${label}</dt><dd>${ok}${warning}</dd>`);
     for (const [key,name] of Object.entries(retainedLabels)) {
       const time = entry.fieldObservedAt?.[key];

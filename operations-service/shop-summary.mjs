@@ -2,7 +2,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 import {GROUP_RISK_LABEL} from '../src/operations-model.js';
 import {cleanFinance, mergeFinance} from './finance-summary.mjs';
-import {liveAuto,pauseMetrics} from './auto-sync.mjs';
+import {applySellerType,liveAuto,pauseMetrics} from './auto-sync.mjs';
 
 const groups = new Set(['count', 'identity', 'sps', 'growth', 'deposit', 'funds', 'health', 'violations']);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -116,10 +116,20 @@ export async function startShopSummary(tx, key, bindingKey, deviceDigest, observ
 }
 
 export async function finishShopSummary(tx, input, deviceDigest, now, fixtureMode) {
-  const {key, sequence, group, observedAt, failed = false, value} = input || {};
+  const {key, sequence, group, observedAt, failed = false, value, sellerType, depositIssue} = input || {};
   if (typeof key !== 'string' || !Number.isSafeInteger(sequence) || sequence < 1 || !groups.has(group) ||
-      !timestamp(observedAt) || typeof failed !== 'boolean' || failed !== (value === undefined)) invalid();
-  if(input.autoId!==undefined)return finishMetric(tx,input,deviceDigest,now,fixtureMode);
+      !timestamp(observedAt) || typeof failed !== 'boolean') invalid();
+  if((sellerType!==undefined||depositIssue!==undefined)&&input.autoId===undefined)invalid();
+  if(sellerType!==undefined&&![1,2].includes(sellerType))invalid();
+  if(depositIssue!==undefined){
+    if(group!=='deposit'||!['seller_type','denied','request'].includes(depositIssue))invalid();
+    if(depositIssue==='seller_type'?sellerType!==undefined:!failed)invalid();
+  }
+  const typeOnly=group==='deposit'&&(sellerType===2||depositIssue==='seller_type');
+  if(typeOnly){
+    if(value!==undefined||input.failed!==undefined||input.retry!==undefined)invalid();
+  }else if(failed!==(value===undefined))invalid();
+  if(input.autoId!==undefined)return finishMetric(tx,input,deviceDigest,now,fixtureMode,typeOnly);
   const {rows:[shop]} = await tx.query(`SELECT summary, summary_request, auto_sync, metric_sync FROM operations_shops s
     WHERE shop_key = $1 AND EXISTS (
       SELECT 1 FROM operations_binding_sites l JOIN operations_bindings b USING (binding_key)
@@ -206,37 +216,43 @@ function updateParts(state,group,parts,previous,value,retry,at){
   return {nextSyncAt,partial};
 }
 
-async function finishMetric(tx,input,deviceDigest,now,fixtureMode){
-  const {key,sequence,autoId,group,observedAt,retry}=input;
+async function finishMetric(tx,input,deviceDigest,now,fixtureMode,typeOnly){
+  const {key,sequence,autoId,group,observedAt,retry,sellerType,depositIssue}=input;
   const {rows:[site]}=await tx.query(`SELECT summary,auto_sync,metric_sync,ignored FROM operations_shops s
     WHERE shop_key=$1 AND EXISTS (
       SELECT 1 FROM operations_binding_sites l JOIN operations_bindings b USING(binding_key)
       WHERE l.shop_key=s.shop_key AND l.binding_key=s.auto_sync->>'bindingKey' AND NOT b.revoked AND NOT b.shelved
     ) FOR UPDATE`,[key]);
   const lease=site?.auto_sync,state=site?.metric_sync,request=state?.request,at=now();
-  if(group==='deposit'&&state?.sellerType===2)return {saved:false};
   if(!request||sequence!==request.sequence||request.deviceDigest!==deviceDigest||
     !liveAuto(lease,autoId,deviceDigest,at,'metricEnabled',request.bindingKey)||
     ((group==='health'||group==='violations')&&(!lease.healthAllowed||site.ignored))||
     (financial[group]&&lease.financeVersion!==1))return {saved:false};
   const parts=(financial[group]??[group]).filter(part=>lease.metricDue.includes(part));
   if(!parts.length)return {saved:false};
-  let value=input.failed?undefined:cleanShopSummary(group,input.value,fixtureMode,true);
+  let value=input.value===undefined?undefined:cleanShopSummary(group,input.value,fixtureMode,true);
   // Keep a bounded receipt instead of copying the merchant lists into
   // the ticket. A replay cannot extend a clock or advance backoff twice.
-  const digest=createHash('sha256').update(JSON.stringify([observedAt,retry,value])).digest('hex');
+  const fields=[observedAt,retry,value];
+  if(sellerType!==undefined||depositIssue!==undefined)fields.push(sellerType,depositIssue);
+  const digest=createHash('sha256').update(JSON.stringify(fields)).digest('hex');
   const receipt=request.receipts?.[group];
   if(receipt)return receipt.digest===digest?receipt.result:{saved:false};
-  if(state.blocked||state.limitedUntil>at)return {saved:false};
+  if(state.blocked||state.limitedUntil>at||
+    (state.sellerType===2&&(sellerType===1||group==='deposit'&&sellerType!==2))||
+    (request.sellerType&&(depositIssue==='seller_type'||sellerType&&sellerType!==request.sellerType)))return {saved:false};
   const summary=site.summary??{},previous=summary[group];
-  const outcome=updateParts(state,group,parts,previous,value,retry,at);
+  const effective=Math.min(at,observedAt);
+  // A type-only receipt must not invent an amount or a failed deposit
+  // read. Missing identity still uses the normal per-part retry window.
+  if(typeOnly&&effective<(previous?.failedAt??previous?.observedAt??0))return {saved:false};
+  const outcome=typeOnly&&sellerType===2?{}:updateParts(state,group,parts,previous,value,retry,at);
   if(!outcome)return {saved:false};
   if(!value&&group==='funds'&&parts.length===1&&previous?.value)
     value={funds:{[parts[0]+'_error']:['limited','denied'].includes(retry)?retry:'failed'}};
-  const effective=Math.min(at,observedAt);
   const onlyErrors=value?.funds&&!value.funds.statement&&!value.funds.payouts;
-  const next=mergeShopSummary(previous,group,effective,onlyErrors?undefined:value);
-  if(!next)return {saved:false};
+  const next=typeOnly?undefined:mergeShopSummary(previous,group,effective,onlyErrors?undefined:value);
+  if(!typeOnly&&!next)return {saved:false};
   if(onlyErrors){
     // Use the same diagnostic replacement rules without advancing either successful read.
     next.value=mergeFinance(previous,group,effective,value).value;
@@ -244,15 +260,23 @@ async function finishMetric(tx,input,deviceDigest,now,fixtureMode){
     if(previous?.observedAt&&!isDeepStrictEqual(previous.value,next.value))
       next.readRevision=(previous.readRevision??0)+1;
   }
-  const issues=next.value?.deposit_account??next.value?.funds;
+  if(sellerType!==undefined){
+    applySellerType(state,sellerType);
+    request.sellerType=sellerType;
+  }
+  if(group==='deposit'){
+    if(depositIssue)state.depositIssue=depositIssue;
+    else if(value||state.depositIssue!=='seller_type')delete state.depositIssue;
+  }
+  const issues=next?.value?.deposit_account??next?.value?.funds;
   const partial=outcome.partial||issues?.statement_error||issues?.payouts_error||issues?.flows_error||issues?.refunds_error;
   pauseMetrics(state,retry,at);
   const result={saved:true,...(partial?{partial:true}:{}),
-    ...(!state.blocked?{nextSyncAt:state.limitedUntil>at?state.limitedUntil:outcome.nextSyncAt}:{})};
+    ...(!state.blocked&&outcome.nextSyncAt?{nextSyncAt:state.limitedUntil>at?state.limitedUntil:outcome.nextSyncAt}:{})};
   request.groups.push(group);
   request.receipts??={};
   request.receipts[group]={digest,result};
-  summary[group]=next;
+  if(next)summary[group]=next;
   await tx.query('UPDATE operations_shops SET summary=$1,metric_sync=$2 WHERE shop_key=$3',
     [JSON.stringify(summary),JSON.stringify(state),key]);
   return result;

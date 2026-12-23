@@ -1,4 +1,4 @@
-import {merchantApiOrigin} from './product-adapter.js';
+import {merchantApiOrigin, merchantSellerType} from './product-adapter.js';
 import {parseSellerJson} from './seller-json.js';
 import {GROUP_RISK_LABEL} from './operations-model.js';
 import {readDeposit, readFunds} from './operations-finance-read.js';
@@ -243,12 +243,19 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
   // round. Recheck the live seller before releasing each result to any reader.
   if (bound.documentId && !independent) await assertPage();
   else await assertCurrent();
+  if (independent && group === 'deposit' && shop.sellerType === 2) return null;
   const owner = {accountScope, now, verifyIdentity: assertCurrent};
+  let observedType;
+  function checkedType(seller) {
+    observedType = merchantSellerType(seller);
+    if (observedType && shop.sellerType && observedType !== shop.sellerType) throw changed();
+    return observedType ?? shop.sellerType;
+  }
   let value;
   if (financial) {
     const {seller} = (await request({}, paths.identity)).data;
     if (String(seller?.seller_id) !== shop.sellerId || seller.shop_region !== country(shop)) throw changed();
-    const context = {seller, sellerId:shop.sellerId, region:country(shop), now, payoutRateChars:bound.payoutRateChars,
+    const context = {saleType:checkedType(seller), sellerId:shop.sellerId, region:country(shop), now, payoutRateChars:bound.payoutRateChars,
       parts:independent ? parts : undefined,
       elapsed:() => Date.now() - started,
       request:async (path, params, body) => (await request(params, path, body)).data,
@@ -266,6 +273,7 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
     const payload = await request();
     if (payload.data.seller?.shop_region !== country(shop)) throw changed();
     const identity = normalizeShopIdentity(payload, shop);
+    checkedType(payload.data.seller);
     delete identity.base_region;
     delete identity.ubo_region;
     value = identity;
@@ -303,5 +311,9 @@ export async function readShopMetric(bound, group, {pace = shopHealthPacer(), re
       }))};
   }
   await assertCurrent();
+  if (independent && observedType) {
+    if (shop.sellerType && observedType !== shop.sellerType) throw changed();
+    bound.onSellerType?.(observedType);
+  }
   return value;
 }

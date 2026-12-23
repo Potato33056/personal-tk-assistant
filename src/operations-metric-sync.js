@@ -5,6 +5,7 @@ import {readSellerPageQuery} from './product-adapter.js';
 import {isRateLimited,shopHealthPacer} from './shop-health-adapter.js';
 
 const financial={deposit:['deposit','deposit_flows','deposit_refunds'],funds:['statement','payouts']};
+const depositIssues={seller_type:'depositUnknown',denied:'depositDenied',request:'depositRequest'};
 export const merchantPause=error=>error.manualVerification||error.merchantStatus===401?'blocked':
   isRateLimited(error)?'limited':error.merchantStatus===403?'denied':undefined;
 
@@ -23,6 +24,8 @@ function confirmedPart(snapshot,group) {
 export function metricJob({chrome,request,connection,bound,now,read=readShopMetric}){
   const {tabId,documentId,url,shop}=bound;
   if(!Number.isInteger(tabId)||tabId<=0||!documentId)return;
+  // auto/start sends the initial type. Later checks can fill it in during this lease.
+  let reportedType=shop.sellerType;
   const scope={key:operationsShopKey(shop),bindingKey:shop.bindingKey};
   const pendingKey='operationsMetricPending:'+JSON.stringify([connection.origin,connection.username,scope.bindingKey,scope.key]);
   const local=chrome.storage.local;
@@ -49,31 +52,51 @@ export function metricJob({chrome,request,connection,bound,now,read=readShopMetr
     const [page]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
       world:'MAIN',func:readSellerPageQuery,args:[url]});
     if(page?.documentId!==documentId||page.frameId!==0)return 'changed';
-    const source={...bound,independent:true,payoutRateChars,pageContext:page.result};
-    let status='metrics';
+    const source={...bound,independent:true,payoutRateChars,pageContext:page.result,
+      onSellerType:type=>{shop.sellerType=type;}};
+    let status='metrics',depositNotice;
     for(const group of groups){
-      if(group==='deposit'&&isLocalShop(shop))continue;
+      const deposit=group==='deposit';
+      if(deposit&&reportedType===2)continue;
       const parts=financial[group]?.filter(item=>metricDue.includes(item));
       if(parts ? !parts.length||financeVersion!==1 : !metricDue.includes(group))continue;
       if((group==='health'||group==='violations')&&grant.healthAllowed!==true)continue;
       await bound.assertPage();
       const cached=confirmedPart(snapshot,group);
       const observedAt=cached?snapshot.observedAt:now();
-      let value,retry;
+      let value,retry,issue;
       try{
         if(cached)await bound.assertCurrent();
-        value=cached||await read(source,group,{pace,accountScope:connection.credential,financeVersion,now,parts});
-        if(group==='deposit'&&value===null)continue;
+        if(!deposit||!isLocalShop(shop))value=cached||await read(source,group,{pace,accountScope:connection.credential,financeVersion,now,parts});
       }catch(error){
         if(error.scopeChanged)throw error;
         retry=merchantPause(error);
         if(!retry&&(error.productReadMessage||[401,403,409].includes(error.status)))throw error;
         value=error.partialValue;
+        if(deposit&&!value){
+          if(error.depositIssue==='seller_type')issue='seller_type';
+          else if(retry==='denied')issue='denied';
+          else if(!retry)issue='request';
+        }
       }
+      const sellerType=shop.sellerType!==reportedType?shop.sellerType:undefined;
+      const localDeposit=deposit&&isLocalShop(shop);
       const failed=!value||!Object.keys(value).length;
-      const reply=await save({group,observedAt,...(failed?{failed:true}:{value}),...(retry?{retry}:{})});
+      const result=localDeposit||issue==='seller_type'?{}:failed?{failed:true}:{value};
+      const reply=await save({group,observedAt,...result,...(sellerType?{sellerType}:{}),
+        ...(issue?{depositIssue:issue}:{}),...(retry?{retry}:{})});
       if(retry==='limited'||retry==='blocked')return retry;
       if(!reply?.saved)return reply?.saved===false?'changed':'unconfirmed';
+      if(sellerType){
+        reportedType=sellerType;
+        if(sellerType===2){
+          depositNotice=undefined;
+          updates.push('depositLocal');
+        }else if(depositNotice==='depositUnknown')depositNotice='depositPartial';
+      }
+      if(localDeposit)continue;
+      // Funds may resolve an earlier deposit error on this very same round.
+      if(issue){depositNotice=depositIssues[issue];continue;}
       const detail=value?.funds??value?.deposit_account;
       const denied=retry==='denied'||(detail&&Object.values(detail).includes('denied'));
       // A status lookup confirms storage, but does not return the partial flag.
@@ -86,6 +109,10 @@ export function metricJob({chrome,request,connection,bound,now,read=readShopMetr
       if(parts)updates.push(partial?group+'Partial':group);
       if(denied)status='denied';
       else if(status==='metrics'&&partial)status='partial';
+    }
+    if(depositNotice){
+      if(status==='metrics')return depositNotice;
+      updates.push(depositNotice);
     }
     return status;
   }

@@ -77,7 +77,13 @@ async function profile(id){
   function read(url,input){
     assert.equal(url.origin,origin);
     if(!url.pathname.endsWith('/common/get'))events.push({id,name:url.pathname});
-    return {code:0,data:merchant(url,input)};
+    const data=merchant(url,input);
+    // A can route the page, but only the scoped summary identifies the seller type.
+    if(id==='A'&&data.seller&&!url.searchParams.has('oec_seller_id')){
+      delete data.seller.seller_type;
+      data.seller.region_code='TH';
+    }
+    return {code:0,data};
   }
   await ctx.route('https://**/*',async route=>{
     try{
@@ -99,13 +105,15 @@ async function profile(id){
       assert.ok(u.pathname.startsWith('/api/v1/device/'));
       const name=u.pathname.split('/device/')[1];
       if(name==='login')browsers.add(input.browserId);
+      if(name==='auto/start'&&id==='B'&&!winner)await until(()=>winner);
       const result=await send(name,{origin:'chrome-extension://'+new URL(worker.url()).host,authorization},input);
       const {data,status}=result;
       events.push({id,name,status,skip:data.skipped});
       assert.equal(status,200,name+' HTTP '+status);
       if(name==='auto/start'){
-        assert.equal(input.shop.sellerType,2);
-        assert.ok(!data.metricDue?.some(part=>part.startsWith('deposit')));
+        assert.equal(input.shop.sellerType,id==='A'?undefined:2);
+        if(id==='A'&&!winner)assert.ok(data.metricDue.includes('deposit'));
+        else assert.ok(!data.metricDue?.some(part=>part.startsWith('deposit')));
         if(data.skipped==='busy')raced.resolve();
         if(data.autoId)p.deadline=data.expiresAt;
         if(data.autoId&&!winner){
@@ -187,6 +195,7 @@ try{
   assert.equal(count('products/performance'),1);
   assert.ok(events.filter(e=>e.name.startsWith('/api/')).every(e=>e.id===winner.id));
   const {rows:[site]}=await db.query('SELECT summary,metric_sync,auto_sync FROM operations_shops');
+  assert.equal(site.metric_sync.sellerType,2,'the winning profile must report the type before the other retries');
   assert.equal(site.summary.deposit,undefined);
   assert.ok(!Object.keys(site.metric_sync.clocks).some(part=>part.startsWith('deposit')));
   assert.equal(site.summary.funds.value.funds.payouts[0].amount,'400.3400');

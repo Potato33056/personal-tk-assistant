@@ -52,11 +52,20 @@ async function windows(tx,key,site,flags,at,input,binding) {
 
 const depositParts=['deposit','deposit_flows','deposit_refunds'];
 
+// Only a verified type resolves a pending identity check. Retain the
+// previous deposit record for audit when a site is confirmed local.
+export function applySellerType(state,type) {
+  if(![1,2].includes(type))return false;
+  if(state.sellerType===type&&state.depositIssue!=='seller_type')return false;
+  state.sellerType=type;
+  if(type===2||state.depositIssue==='seller_type')delete state.depositIssue;
+  if(type===2)for(const part of depositParts)delete state.clocks?.[part];
+  return true;
+}
+
 // Called with the bound site row locked. Older clients omit the type.
 export async function rememberSellerType(tx,key,state,type) {
-  if(![1,2].includes(type)||state.sellerType===type)return;
-  state.sellerType=type;
-  if(type===2)for(const part of depositParts)delete state.clocks?.[part];
+  if(!applySellerType(state,type))return;
   await tx.query('UPDATE operations_shops SET metric_sync=$2 WHERE shop_key=$1',[key,JSON.stringify(state)]);
 }
 
@@ -112,6 +121,7 @@ export async function reserveAuto(tx,key,bindingKey,deviceId,deviceDigest,now,in
     const {rows:[row]}=await tx.query("SELECT nextval('operations_summary_sequence') AS sequence");
     metrics.metricSequence=Number(row.sequence);
     state.request={sequence:metrics.metricSequence,deviceDigest,bindingKey,groups:[]};
+    if([1,2].includes(input.shop?.sellerType))state.request.sellerType=input.shop.sellerType;
   }else if(!due.healthEnabled&&!due.productEnabled&&!due.performanceEnabled)return {skipped:'interval',nextSyncAt:due.nextSyncAt,...metrics};
   const result={autoId:randomBytes(16).toString('base64url'),expiresAt:at+hour,healthAllowed,...due,...metrics};
   await tx.query('UPDATE operations_shops SET auto_sync=$2,metric_sync=$3 WHERE shop_key=$1',

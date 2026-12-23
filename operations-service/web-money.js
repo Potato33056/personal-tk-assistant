@@ -1,6 +1,6 @@
 import {operatingStatus} from './web-metrics.js';
-import {currentReading,isLocalShop} from '../src/operations-model.js';
-export {isLocalShop,localDepositNote} from '../src/operations-model.js';
+import {currentReading,isLocalShop,localDepositNote} from '../src/operations-model.js';
+export {isLocalShop,localDepositNote};
 import {financeReadRef, flowStatus, hasPaymentTime, sameFinanceRead, statementNotice, withdrawalType} from './web-finance-status.js';
 
 // Money is a signed integer in 1/10000 of the original currency. Conversion is
@@ -113,8 +113,13 @@ function withdrawals(value,balance,retained) {
   return {state, last, recent:amount == null ? null : amount < 0n ? -amount : amount};
 }
 
+export const depositNote=shop=>isLocalShop(shop)?localDepositNote:
+  shop.depositIssue==='seller_type'?'店铺类型待确认':'';
+export const depositFailure=shop=>shop.depositIssue==='denied'?'保证金权限不足':
+  shop.depositIssue==='request'?'保证金请求失败':'';
+
 function markerFor(shop) {
-  if(isLocalShop(shop))return;
+  if(depositNote(shop))return;
   const mark=shop.depositMark;
   const valid=n=>Number.isSafeInteger(n)&&n>=0;
   const timestamp=n=>valid(n)&&n>0&&Number.isFinite(new Date(n).getTime());
@@ -150,16 +155,13 @@ export function financeSyncInfo(row) {
   const {entry,account}=row;
   const data=entry?.value;
   const notices=[],earlier=[];
-  if(!data) {
-    if(entry?.failedAt)notices.push('读取失败');
-    return {notices,earlier};
-  }
+  if(entry?.failedAt)notices.push((row.failure||'读取失败')+(data&&entry.observedAt?'，沿用上次':''));
+  if(!data)return {notices,earlier};
   const observed=entry.fieldObservedAt||{};
   const synced=row.synced;
   const payoutAt=Array.isArray(data.funds?.payouts)?observed.payouts??entry.observedAt:null;
   // The website receives only withdrawal rows from the deposit ledger.
   const flowAt=Array.isArray(data.withdrawals??data.deposit_flows)?observed.deposit_flows??entry.observedAt:null;
-  if(entry.failedAt)notices.push(entry.observedAt?'读取失败，沿用上次':'读取失败');
   if(data.funds?.payout_dates_incomplete)notices.push('回款状态或时间待核对');
   for(const [value,key,field,label] of [[account,'flows_error','deposit_flows','流水'],[account,'refunds_error','deposit_refunds','退款'],
     [data.funds,'statement_error','statement','摘要'],[data.funds,'payouts_error','payouts','回款']]) {
@@ -176,7 +178,8 @@ export function financeSyncInfo(row) {
 
 export function depositRow(shop,rates,now) {
   const status = operatingStatus(shop);
-  if(isLocalShop(shop))return {shop,status,local:true};
+  const note=depositNote(shop);
+  if(note)return {shop,status,local:isLocalShop(shop),depositNote:note};
   const entry = shop.summary?.deposit, value = entry?.value;
   const account = value?.deposit_account;
   const balance = units(value?.deposit_balance), currency = value?.deposit_currency;
@@ -200,7 +203,7 @@ export function depositRow(shop,rates,now) {
   // and a shop closure alone do not supply it. Keep the old example field.
   const first=entry && Object.hasOwn(entry,'first_frozen_at') ? entry.first_frozen_at : account?.frozen_at;
   const frozenAt=Number.isSafeInteger(first)&&first>0&&Number.isFinite(new Date(first).getTime())?first:null;
-  return {shop, entry, account, balance, currency, payable, due, shortage, needsTopUp, dueKnown,
+  return {shop, entry, failure:entry?.failedAt&&depositFailure(shop), account, balance, currency, payable, due, shortage, needsTopUp, dueKnown,
     hold, withdrawalHold, margin:units(account?.margin_amount),
     available:units(account?.margin_withdrawable_amount), frozen, frozenAt,
     estimate:toCny(balance,currency,rates), status, synced:entry?.observedAt,
@@ -346,8 +349,8 @@ export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
   const size = ['50','100'].includes(view.size) ? Number(view.size) : 20;
   const period = months(now);
   const sites = shops.filter(shop=>scoped(shop,view.shelf)).map(shop=>deposit?depositRow(shop,rates,now):readFunds(shop,period,rates));
-  // Local shops remain selectable and exportable without contributing to deposit statistics.
-  const base = deposit ? sites.filter(r=>!r.local) : sites;
+  // Keep local and unconfirmed shops selectable and exportable, outside deposit statistics.
+  const base = deposit ? sites.filter(r=>!r.depositNote) : sites;
   const groups = currencyGroups(base,rates);
   const matching = sites.filter(r=>{
     if (view.shop && r.shop.key!==view.shop || view.currency && r.currency!==view.currency) return false;
@@ -390,5 +393,5 @@ export function financeScope(shops,input,now,rates,readFunds=fundsRow) {
     paymentCoverage:payments.filter(r=>r.current.count!==null).length,
     previousPaymentCoverage:payments.filter(r=>r.previous.count!==null).length};
   return {view, shops, stores:rows.map(r=>r.shop), base, groups, rows, visible, total:rows.length, hiddenWithdrawn,
-    size, pageCount, period, summary, deposit, due, now, rates, valuationByCard, localCount:sites.length-base.length};
+    size, pageCount, period, summary, deposit, due, now, rates, valuationByCard, excludedCount:sites.length-base.length};
 }

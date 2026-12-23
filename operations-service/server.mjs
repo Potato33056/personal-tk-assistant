@@ -107,6 +107,7 @@ function shopRecord(row, shelved = false, web = false, at, fixtureMode=false) {
   const snapshot = sharedHealthSnapshot(row.snapshot);
   return {key: row.shop_key, sellerId: row.seller_id, region: row.region, origin: row.origin,
     ...(web&&[1,2].includes(row.seller_type)?{sellerType:row.seller_type}:{}),
+    ...(web&&row.seller_type!==2&&['seller_type','denied','request'].includes(row.deposit_issue)?{depositIssue:row.deposit_issue}:{}),
     name: row.name, boundAt: Number(row.bound_at), ignored: row.ignored, shelved, snapshot,
     ...violationHealth(snapshot?.violations),
     ...accountReviewHealth([{key:row.shop_key,snapshot}],at),
@@ -135,9 +136,9 @@ async function overview(db, fixtureMode, web, at,markers=false,penalty) {
       SELECT shop_key, seller_id, region, origin, name, bound_at, ignored, snapshot,
         ${web?'web_remark, web_remark_revision, avatar_url,':''}
         ${markers?'deposit_mark_at, deposit_mark_revision,':''}
-        metric_sync->'sellerType' AS seller_type,
+        metric_sync->'sellerType' AS seller_type, metric_sync->>'depositIssue' AS deposit_issue,
         CASE WHEN NOT $1::boolean THEN summary - 'funds' - 'deposit'
-          WHEN metric_sync->>'sellerType'='2' THEN summary - 'deposit'
+          WHEN metric_sync->>'sellerType'='2' OR metric_sync->>'depositIssue'='seller_type' THEN summary - 'deposit'
           ELSE summary END AS summary FROM operations_shops
     ) s) AS shops,
     (SELECT json_agg(g ORDER BY g.bound_at DESC, g.binding_key) FROM (

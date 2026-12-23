@@ -317,6 +317,115 @@ test('verified local site keeps funds but has no deposit task, stale failure or 
   await request('finance/details',web,{key,group:'funds',observedAt:start});
 });
 
+test('a local type discovered at finance time replaces a prior cross-border classification without writing a deposit',{skip},async t=>{
+  const {send,request,web,b,begin,finish,release,summary,advance,status,db}=await independent(t);
+  const current=async()=>(await request('overview',web)).data.shops[0];
+  await send('shops/bind',{shop:{...shop,sellerType:1}});
+  const prior=await begin();
+  await finish(prior,'deposit',undefined,{depositIssue:'request'});
+  const history=(await summary()).deposit;
+  assert.equal(history.failedAt,start);
+  assert.equal((await current()).depositIssue,'request');
+  await release(prior.autoId);
+  advance(5*minute);
+  const lease=await begin();
+  const body={key,autoId:lease.autoId,sequence:lease.metricSequence,group:'deposit',observedAt:start+5*minute,sellerType:2};
+  const confirm=(extra={},device,status)=>send('summary/finish',{...body,...extra},device,status);
+  for(const bad of [{sellerType:'2'},{sellerType:0},{sellerType:true},{failed:true},{failed:false},{value:deposit},
+    {retry:'limited'},{depositIssue:'seller_type'},{autoId:undefined},{group:'funds'}])await confirm(bad,undefined,400);
+  for(const bad of [{observedAt:start-1},{sequence:prior.metricSequence},{autoId:prior.autoId}]){
+    assert.equal((await confirm(bad)).saved,false);
+  }
+  assert.equal((await confirm({},b)).saved,false);
+  assert.equal((await current()).sellerType,1);
+  assert.deepEqual(await confirm(),{saved:true});
+  assert.deepEqual(await confirm(),{saved:true});
+  assert.equal((await confirm({observedAt:start+1})).saved,false);
+  assert.deepEqual((await status(lease)).groups,['deposit']);
+  const row=await current();
+  assert.equal(row.sellerType,2);
+  assert.equal(row.depositIssue,undefined);
+  assert.equal(row.summary.deposit,undefined);
+  assert.deepEqual((await summary()).deposit,history);
+  const {rows:[{metric_sync:state}]}=await db.query('SELECT metric_sync FROM operations_shops WHERE shop_key=$1',[key]);
+  for(const part of ['deposit','deposit_flows','deposit_refunds'])assert.equal(state.clocks[part],undefined);
+  assert.equal((await finish(lease,'identity',identity,{sellerType:1})).saved,false);
+  assert.equal((await finish(lease,'identity',identity,{sellerType:2})).saved,true);
+  await release(lease.autoId);
+  assert.equal((await confirm()).saved,false);
+  assert.equal((await begin()).metricDue.includes('deposit'),false);
+});
+
+test('unknown type hides stored deposits and actions, retries identity and clears on verified data',{skip},async t=>{
+  const {send,request,web,begin,finish,release,summary,advance}=await independent(t);
+  const current=async()=>(await request('overview',web)).data.shops[0];
+  await send('shops/bind',{shop});
+  const prior=await begin();
+  const amount={...deposit,deposit_flows:[],deposit_refunds:[]};
+  await finish(prior,'deposit',amount);
+  await finish(prior,'funds',{funds:{statement,payouts:[],payouts_since:start}});
+  await release(prior.autoId);
+  const {bindingKey,bindingRevision,revision}=(await current()).depositMark;
+  const history=(await summary()).deposit;
+  advance(15*hour);
+  const lease=await begin();
+  const body={key,autoId:lease.autoId,sequence:lease.metricSequence,group:'deposit',observedAt:start+15*hour,depositIssue:'seller_type'};
+  const pending=(extra={},status)=>send('summary/finish',{...body,...extra},undefined,status);
+  for(const bad of [{failed:true},{sellerType:1},{retry:'denied'},{depositIssue:'denied'},
+    {depositIssue:'invalid',failed:true},{group:'sps',failed:true,depositIssue:'request'}])await pending(bad,400);
+  const result=await pending();
+  assert.deepEqual(result,{saved:true,partial:true,nextSyncAt:start+15*hour+5*minute});
+  assert.deepEqual(await pending(),result);
+  assert.equal((await pending({failed:true,depositIssue:'request'})).saved,false);
+  const row=await current();
+  assert.equal(row.depositIssue,'seller_type');
+  assert.equal(row.summary.deposit,undefined);
+  assert.equal(row.depositMark,undefined);
+  assert.equal((await send('overview')).shops[0].depositIssue,undefined);
+  assert.deepEqual((await summary()).deposit,history);
+  await request('finance/details',web,{key,group:'deposit',observedAt:start},409);
+  await request('finance/mark',web,{key,bindingKey,bindingRevision,revision,observedAt:start,marked:true},409);
+  await request('finance/details',web,{key,group:'funds',observedAt:start});
+  await release(lease.autoId);
+  advance(5*minute);
+  const retry=await begin();
+  assert.ok(retry.metricDue.includes('deposit'));
+  assert.equal((await finish(retry,'deposit',amount)).saved,true);
+  assert.equal((await current()).depositIssue,undefined);
+  assert.ok((await current()).depositMark);
+});
+
+test('other authorized metric receipts can resolve identity and cannot override a type in the same round',{skip},async t=>{
+  const {send,request,web,begin,finish,release,summary,advance}=await independent(t);
+  const current=async()=>(await request('overview',web)).data.shops[0];
+  await send('shops/bind',{shop});
+  const lease=await begin();
+  await finish(lease,'deposit',undefined,{failed:undefined,depositIssue:'seller_type'});
+  assert.equal((await summary()).deposit,undefined);
+  assert.equal((await finish(lease,'identity',identity,{sellerType:1})).saved,true);
+  assert.equal((await current()).depositIssue,undefined);
+  assert.equal((await finish(lease,'identity',identity,{sellerType:2})).saved,false);
+  assert.equal((await finish(lease,'growth',growth,{sellerType:2})).saved,false);
+  await release(lease.autoId);
+  advance(5*minute);
+  const retry=await begin();
+  const result=await finish(retry,'deposit',undefined,{failed:true,depositIssue:'denied',retry:'denied'});
+  assert.equal(result.nextSyncAt,start+5*minute+15*hour);
+  assert.equal((await current()).depositIssue,'denied');
+  assert.equal((await current()).summary.deposit.failedAt,start+5*minute);
+  assert.equal((await finish(retry,'deposit',undefined,{depositIssue:'request',retry:'denied'})).saved,false);
+  await release(retry.autoId);
+  const later=await begin();
+  assert.equal(later.metricDue.includes('deposit'),false);
+  const funds={funds:{statement,payouts:[],payouts_since:start}};
+  assert.equal((await finish(later,'funds',funds,{sellerType:2})).saved,true);
+  const row=await current();
+  assert.equal(row.sellerType,2);
+  assert.equal(row.depositIssue,undefined);
+  assert.equal(row.summary.deposit,undefined);
+  assert.deepEqual(row.summary.funds.value.funds.statement,statement);
+});
+
 test('independent tickets require the exact grant, negotiated parts and active owner, isolated from catalog receipts',{skip},async t=>{
   const {b,send,begin,finish,status,shelf,product,health,release}=await independent(t);
   assert.equal((await begin()).skipped,'unbound');

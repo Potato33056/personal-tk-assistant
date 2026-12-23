@@ -1,5 +1,11 @@
 # TK 运营中心全量盘点与执行顺序
 
+<a id="ops-deposit-type-receipt-1223"></a>
+
+## 2026-12-23 · .39 店型补报（仅本地）
+
+保证金按已确认本土、店铺类型待确认、权限不足、请求失败分开展示。本土和待确认店铺保留列表，排除旧余额、标记、补缴及失败提醒。资金与回款独立处理。见[回执与重试](operations-same-account-handoff.md#ops-deposit-type-receipt-1223)和[模拟验收](ui-acceptance-checklist.md#ops-deposit-type-receipt-1223)。已交付包和广州环境未更新。
+
 <a id="ops-local-deposit-live-1223"></a>
 
 ## 2026-12-23 · 广州上线与 .39 交付

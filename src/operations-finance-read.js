@@ -1,5 +1,4 @@
 import {depositAccount, depositFlow, depositRefund, millisecond, payoutRecord, statementAmounts} from './operations-finance-values.js';
-import {merchantSellerType} from './product-adapter.js';
 
 // Each query goes through the same document, account, timeout and pacing checks
 // as the other shop metrics. The only POST is a read-only order search.
@@ -95,10 +94,9 @@ async function readRefunds(request, elapsed) {
   return {deposit_refunds:[...rows.values()], refunds_capped:true};
 }
 
-export async function readDeposit({request, passport, seller, region, elapsed, parts}) {
-  const saleType = merchantSellerType(seller);
+export async function readDeposit({request, passport, saleType, region, elapsed, parts}) {
   if (saleType === 2) return null;
-  if (!saleType) throw new Error('保证金账户类型未确认。');
+  if (saleType !== 1) throw Object.assign(new Error('保证金账户类型未确认。'), {depositIssue:'seller_type'});
   const id = await passport();
   if (typeof id !== 'string' || !/^\d+$/.test(id)) throw new Error('保证金账户主体未确认。');
   const data = await request(margin + 'account/get', {shop_id:id, sale_type:saleType});

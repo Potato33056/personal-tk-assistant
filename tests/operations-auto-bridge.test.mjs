@@ -96,6 +96,35 @@ test('a late unbound reply cannot consume the post-bind scan, even when a page e
   assert.match(f.session.operationsAutoStatus.message,/资金/);
 });
 
+test('same-site scans keep a verified seller type across tab deduplication and overlapping triggers',async()=>{
+  for(const mode of ['tabs','overlap','blocked']){
+    const f=simulation(),connection={origin,username,credential:'device'},starts=[];
+    f.pages=[page(1,{...sg}),page(2,{...sg,sellerType:2})];
+    const waiting=Promise.withResolvers(),reply=Promise.withResolvers();
+    const controller=createAutoSync({...f.deps,storedSession:async()=>connection,checkReceipt:async()=>{},
+      observeSeller:(_,sender,epoch)=>f.deps.bindSeller(sender,epoch),
+      request:async(_,route,input)=>{
+        if(route!=='auto/start')return {saved:true,released:true};
+        starts.push(input.shop.sellerType);
+        if(input.shop.sellerType===2)return {skipped:'interval'};
+        waiting.resolve();
+        return reply.promise;
+      },readMetric:async()=>{throw Object.assign(Error(),{depositIssue:'seller_type'});}});
+    if(mode==='tabs')await controller.scan(connection);
+    else{
+      const first=controller.scan(connection,{page:f.pages[0]});
+      await waiting.promise;
+      const later=controller.scan(connection,{page:f.pages[1]});
+      const duplicate=controller.scan(connection,{page:f.pages[0]});
+      await new Promise(resolve=>setImmediate(resolve));
+      reply.resolve(mode==='blocked'?{skipped:'blocked'}:{autoId:'ticket',healthEnabled:false,productEnabled:false,
+        expiresAt:base+3600000,metricVersion:1,financeVersion:1,metricSequence:5,metricDue:['deposit']});
+      await Promise.all([first,later,duplicate]);
+    }
+    assert.deepEqual(starts,mode==='tabs'?[2]:mode==='blocked'?[undefined]:[undefined,2]);
+  }
+});
+
 test('one serial queue deduplicates pages, separates sites and never runs an unapproved module', async()=>{
   const f=simulation(),connection={origin,username,credential:'device'};
   const calls=[],active=new Set();
@@ -400,6 +429,70 @@ test('a legacy grant cannot cause a local seller to read or report a deposit fai
   assert.deepEqual(uploads,['funds']);
   assert.match(f.session.operationsAutoStatus.message,/资金数据已更新/);
   assert.doesNotMatch(f.session.operationsAutoStatus.message,/保证金|未读全/);
+});
+
+async function depositScan(readMetric,metricDue=['deposit_flows','statement']){
+  const f=simulation(),connection={origin,username,credential:'device'},uploads=[];
+  const controller=createAutoSync({...f.deps,storedSession:async()=>connection,checkReceipt:async()=>{},readMetric,
+    request:async(_,route,input)=>{
+      if(route==='auto/start')return {autoId:'ticket',expiresAt:base+3600000,healthEnabled:false,productEnabled:false,
+        metricVersion:1,financeVersion:1,metricSequence:5,metricDue};
+      if(route==='summary/finish'){uploads.push(structuredClone(input));return {saved:true};}
+      return {released:true};
+    }});
+  f.pages=[page(1,{...sg})];
+  await controller.scan(connection,{bound:await f.deps.bindSeller(f.pages[0].sender,2)});
+  return {uploads,message:f.session.operationsAutoStatus.message};
+}
+
+test('a late local classification reaches the current lease exactly once before funds continue',async()=>{
+  for(const first of ['identity','deposit','funds']){
+    const reads=[];
+    const {uploads,message}=await depositScan(async(source,group,options)=>{
+      reads.push(group);
+      if(group===first)source.onSellerType(2);
+      if(group==='deposit'){
+        if(first==='funds')throw Object.assign(Error(),{depositIssue:'seller_type'});
+        return null;
+      }
+      return metricValue(source,group,options);
+    },['identity','deposit_refunds','statement']);
+    assert.deepEqual(uploads.filter(x=>x.sellerType).map(x=>[x.group,x.sellerType]),[[first,2]]);
+    assert.equal(reads.includes('deposit'),first!=='identity');
+    if(first==='deposit')assert.deepEqual(uploads[1],{key,sequence:5,autoId:'ticket',group:'deposit',observedAt:base,sellerType:2});
+    assert.deepEqual(uploads.at(-1).value.funds.statement,statement);
+    assert.match(message,/本土店无需缴纳保证金/);
+    assert.doesNotMatch(message,/待确认|未读全|失败/);
+  }
+});
+
+test('funds can resolve an earlier deposit error without hiding a separate permission problem',async()=>{
+  for(const flags of [{merchantStatus:403},{},{depositIssue:'seller_type'}]){
+    const {message}=await depositScan(async(source,group,options)=>{
+      if(group==='identity')throw Object.assign(Error(),{merchantStatus:403});
+      if(group==='deposit')throw Object.assign(Error(),flags);
+      source.onSellerType(2);
+      return metricValue(source,group,options);
+    },['identity','deposit','statement']);
+    assert.match(message,/本土店无需缴纳保证金/);
+    assert.match(message,/部分数据暂无读取权限/);
+    assert.doesNotMatch(message,/店铺类型待确认|保证金读取权限不足|保证金请求失败|本轮指标已同步/);
+  }
+});
+
+test('unconfirmed seller, deposit access denial and request errors have distinct bounded receipts',async()=>{
+  for(const [flags,issue,label] of [[{depositIssue:'seller_type'},'seller_type',/店铺类型待确认/],
+    [{merchantStatus:403},'denied',/保证金.*权限不足/],[{},'request',/保证金请求失败/]]){
+    const {uploads,message}=await depositScan(async(source,group,options)=>{
+      if(group==='deposit')throw Object.assign(Error('private payload'),flags);
+      return metricValue(source,group,options);
+    });
+    assert.deepEqual(uploads[0],{key,sequence:5,autoId:'ticket',group:'deposit',observedAt:base,depositIssue:issue,
+      ...(issue==='seller_type'?{}:{failed:true}),...(issue==='denied'?{retry:'denied'}:{})});
+    assert.equal(uploads[1].group,'funds');
+    assert.match(message,label);
+    assert.doesNotMatch(message,/private|保证金数据已更新|本土店/);
+  }
 });
 
 test('recovered financial receipts do not turn incomplete uploads into successful reads',async()=>{

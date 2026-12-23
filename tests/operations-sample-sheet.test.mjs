@@ -25,17 +25,19 @@ async function read(scope) {
   return {filename,text};
 }
 
-test('local shops stay in the deposit export with no old amounts or retry notices',async()=>{
+test('local and unconfirmed shops stay in deposit exports without old amounts or failures',async()=>{
   const shop=demoShops(now).find(s=>s.summary?.deposit?.value?.deposit_balance);
-  shop.sellerType=2;
   shop.summary.deposit.failedAt=now;
-  const scope=make('deposits',{},[shop]);
-  assert.equal(scope.summary.count,0);
-  assert.equal(scope.total,1);
-  const {text}=await read(scope);
-  const row=text.trimEnd().split('\r\n')[1];
-  assert.match(row,/本土店无需缴纳保证金/);
-  assert.doesNotMatch(row,/读取失败|未同步|待补缴|平台判定不足额|未开户|undefined/);
+  for(const [sellerType,notice] of [[2,/本土店无需缴纳保证金/],[undefined,/店铺类型待确认/]]){
+    const scope=make('deposits',{},[{...shop,sellerType,depositIssue:'seller_type'}]);
+    assert.equal(scope.summary.count,0);
+    assert.equal(scope.total,1);
+    assert.equal(scope.rows[0].balance,undefined);
+    const {text}=await read(scope);
+    const row=text.trimEnd().split('\r\n')[1];
+    assert.match(row,notice);
+    assert.doesNotMatch(row,/读取失败|未同步|待补缴|平台判定不足额|未开户|undefined/);
+  }
 });
 
 test('93: export all matching rows in the committed order, including earlier pages, never unfiltered totals',async()=>{

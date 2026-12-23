@@ -260,7 +260,8 @@ export async function financeDetails(db, input) {
   check(input.readRevision===undefined||revisionNumber(input.readRevision));
   const {rows:[row]} = await db.query(
     "SELECT summary -> ($2::text) AS entry FROM operations_shops AS s WHERE shop_key=$1 " +
-    "AND ($2::text <> 'deposit' OR metric_sync->>'sellerType' IS DISTINCT FROM '2') AND EXISTS (" +
+    "AND ($2::text <> 'deposit' OR (metric_sync->>'sellerType' IS DISTINCT FROM '2' " +
+    "AND metric_sync->>'depositIssue' IS DISTINCT FROM 'seller_type')) AND EXISTS (" +
     "SELECT 1 FROM operations_binding_sites l JOIN operations_bindings b USING (binding_key) " +
     "WHERE l.shop_key=s.shop_key AND NOT b.revoked)", [key,group]);
   if (!row?.entry?.value || !sameFinanceRead(row.entry,input)) {
@@ -298,7 +299,8 @@ export async function changeDepositMarker(tx,input,lockSites) {
   const {keys,at}=await lockSites(bindingKey,bindingRevision);
   if(!keys.includes(key))throw conflict();
   const {rows:[shop]}=await tx.query(`SELECT summary->'deposit' AS entry, deposit_mark_at,deposit_mark_revision
-    FROM operations_shops WHERE shop_key=$1 AND metric_sync->>'sellerType' IS DISTINCT FROM '2'`,[key]);
+    FROM operations_shops WHERE shop_key=$1 AND metric_sync->>'sellerType' IS DISTINCT FROM '2'
+      AND metric_sync->>'depositIssue' IS DISTINCT FROM 'seller_type'`,[key]);
   if(!shop?.entry?.value||!sameFinanceRead(shop.entry,input)||shop.deposit_mark_revision!==revision||
       marked===(shop.deposit_mark_at!=null))throw conflict();
   if(marked&&!['none','part'].includes(depositRow({summary:{deposit:shop.entry}}).state))throw conflict();

@@ -8,7 +8,7 @@ import {when, whenWithSeconds, label, badge, shopButton, shopCell, table, sortBu
 import {shopPicker} from './web-shop-picker.js';
 import {csvButton} from './web-csv.js';
 import {financePage} from './web-finance.js';
-import {depositRow, denomination, currencyName, money, localDepositNote} from './web-money.js';
+import {depositRow, denomination, currencyName, money} from './web-money.js';
 import {overview,reviewOverview,tile} from './web-overview.js';
 import {deadlineStamp, deadlineText} from './web-charts.js';
 import {firstUse} from './web-shell.js';
@@ -216,9 +216,9 @@ function linkOverview(rows) {
   const {total, known, retained} = linkTotals(rows);
   return `<span class="web-links-total">商品链接 <b>${display(total)}</b> · 本列表覆盖 ${known} / ${rows.length} 家${retained ? ' · '+retained+' 家沿用上次' : ''}</span>`;
 }
-function readWarning(entry, previous = entry?.observedAt) {
+function readWarning(entry, previous = entry?.observedAt, failure = '') {
   if (entry?.failedAt) {
-    return `<small class="ops-warning" title="${when(entry.failedAt)}">读取失败${previous ? ' · 沿用上次' : ''}</small>`;
+    return `<small class="ops-warning" title="${when(entry.failedAt)}">${failure||'读取失败'}${previous ? ' · 沿用上次' : ''}</small>`;
   }
   return '';
 }
@@ -277,12 +277,12 @@ function shopIndicators(shop,demo,now) {
     <td${tone?' data-sps="'+tone+'"':''}>${display(rating)}${score === null ? '<small>暂无评分</small>' : ''}${readWarning(sps)}</td>`;
 }
 function balanceCell(shop) {
-  const {entry,balance,currency,local}=depositRow(shop);
-  if(local)return `<td><small>${localDepositNote}</small></td>`;
+  const {entry,balance,currency,depositNote,failure}=depositRow(shop);
+  if(depositNote)return `<td><small>${depositNote}</small></td>`;
   const amount=balance!=null && currency?money(balance,denomination(currency))+' '+currencyName(currency):'—';
   const tip=entry?.value && entry.observedAt ? '可用余额 · '+whenWithSeconds(entry.observedAt)+'（北京时间）' :
-    entry?.failedAt?'保证金读取失败':'保证金尚未同步';
-  return `<td><a href="${link('deposits',{shop:shop.key,withdraw:'all'})}" data-money-tip="${e(tip)}">${e(amount)}</a>${readWarning(entry)}</td>`;
+    entry?.failedAt?failure||'保证金读取失败':'保证金尚未同步';
+  return `<td><a href="${link('deposits',{shop:shop.key,withdraw:'all'})}" data-money-tip="${e(tip)}">${e(amount)}</a>${readWarning(entry,entry?.observedAt,failure)}</td>`;
 }
 function header(scope,cols,base='') {
   let {sort,direction}=scope.view;

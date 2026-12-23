@@ -1,4 +1,4 @@
-import {operationsShopKey} from './operations-model.js';
+import {localDepositNote,operationsShopKey} from './operations-model.js';
 import {checkAutomaticReceipts,runAutomaticProducts} from './operations-product-loader.js';
 import {metricJob,merchantPause} from './operations-metric-sync.js';
 import {productPerformance} from './operations-product-performance.js';
@@ -14,6 +14,7 @@ const labels={
   blocked:'请在商家后台完成验证',limited:'平台限流，已暂停',failed:'读取未完成',
   noDocument:'无法确认商家后台页面，资金等数据待补查，请保持后台已登录',
   funds:'资金数据已更新',fundsPartial:'资金未读全',deposit:'保证金数据已更新',depositPartial:'保证金未读全',
+  depositLocal:localDepositNote,depositUnknown:'店铺类型待确认',depositDenied:'保证金读取权限不足',depositRequest:'保证金请求失败',
   changed:'店铺或授权已变化',partial:'部分数据未读全',empty:'商品数量为零',too_many:'商品过多，仅同步数量和摘要',
   completed:'已同步',health:'健康已同步',products:'商品目录已同步',metrics:'本轮指标已同步',denied:'部分数据暂无读取权限',
   performance:'商品经营已同步',performancePartial:'商品经营指标有缺项',performanceFailed:'商品经营读取失败，等待重试'
@@ -162,7 +163,9 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
     const active=jobs.get(scope);
     if(active){
       // A tab event must not erase a confirmed binding queued behind an old check.
-      active.next={bound,resumeMetrics:resumeMetrics||active.next?.resumeMetrics,afterHealth:afterHealth||active.next?.afterHealth};
+      const next=active.next;
+      active.next={bound:!bound.shop.sellerType&&next?.bound.shop.sellerType?next.bound:bound,
+        resumeMetrics:resumeMetrics||next?.resumeMetrics,afterHealth:afterHealth||next?.afterHealth};
       return active.promise;
     }
     const job={};
@@ -172,6 +175,11 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
         return ['changed'];
       });
       if(job.next?.afterHealth&&version===generation&&result.includes('unbound'))
+        return execute(connection,job.next.bound,version,job.next.resumeMetrics);
+      // Do not lose a newly identified site to an older scan of the same binding.
+      if(!bound.shop.sellerType&&job.next?.bound.shop.sellerType&&version===generation&&
+         result.some(key=>['depositUnknown','depositRequest','depositDenied','interval'].includes(key))&&
+         !result.some(key=>['blocked','limited','unconfirmed','changed'].includes(key)))
         return execute(connection,job.next.bound,version,job.next.resumeMetrics);
       // A quick A → B → A can retire the first page before its read returns.
       // Only a stale page gets one follow-up, with a fresh grant and all checks.
@@ -194,15 +202,13 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
   async function scan(connection,{page,bound,alarm=false,resumeMetrics=false,afterHealth=false}={}){
     const version=generation;
     const report=message=>notice(connection,version,message);
-    const seen=new Set(), tasks=[], names=[], issues=[];
+    const sites=new Map(), tasks=[], names=[], issues=[];
     const add=source=>{
       const shop=source?.shop;
       if(!shop?.bindingKey||!shop.sellerId||!shop.region||!shop.origin){issues.push('page');return;}
       const key=JSON.stringify([shop.bindingKey,operationsShopKey(shop)]);
-      if(seen.has(key))return;
-      seen.add(key);
-      names.push(shop.name ? shop.name+' · '+shop.region : shop.region);
-      tasks.push(afterHealth&&!source.documentId?['noDocument']:enqueue(connection,source,version,resumeMetrics,afterHealth));
+      const prior=sites.get(key);
+      if(!prior||(!prior.shop.sellerType&&shop.sellerType))sites.set(key,source);
     };
     try{
       await verify(connection,version);
@@ -226,6 +232,11 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
           const cached=await cachedSeller(connection);
           if(cached)add(cached);
         }
+      }
+      for(const source of sites.values()){
+        const {shop}=source;
+        names.push(shop.name ? shop.name+' · '+shop.region : shop.region);
+        tasks.push(afterHealth&&!source.documentId?['noDocument']:enqueue(connection,source,version,resumeMetrics,afterHealth));
       }
       if(!tasks.length){
         await report(labels[issues[0]||'page']);
