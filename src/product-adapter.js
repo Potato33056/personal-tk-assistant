@@ -70,6 +70,25 @@ export function merchantApiOrigin({region, local}) {
   return `https://api16-normal-${europe.includes(region) ? 'no1a' : 'sg'}.tiktokshopglobalselling.com`;
 }
 
+// A local seller page can use a regional cross-border API. Match the page
+// against the verified shop country, never infer an API from the page host.
+export function matchesSellerPage(page, region) {
+  const match = /^seller(?:[.-]([a-z]{2}))?\.(tiktokshopglobalselling|tiktokglobalshop|tiktokshop|tiktok|tokopedia)\.com$/.exec(page.hostname);
+  if (!match || (match[2] === 'tokopedia' && region !== 'ID')) return false;
+  const codes = ['GB','UK'].includes(region) ? ['GB','UK'] : [region];
+  const sameRegion = code => codes.includes(code.toUpperCase());
+  return (!match[1] || sameRegion(match[1])) && page.searchParams.getAll('shop_region').every(sameRegion);
+}
+
+export function isTablessSeller({tabless,tabId,documentId,url,shop}) {
+  if(tabless!==true||tabId!=null||documentId!=null||!shop?.bindingKey||!/^\d+$/.test(shop.sellerId))return false;
+  try {
+    const page=new URL(url),{region,origin}=shop;
+    return page.protocol==='https:'&&!page.port&&(url===page.origin||url===page.origin+'/')&&matchesSellerPage(page,region)&&
+      (origin===merchantApiOrigin({region,local:true})||origin===merchantApiOrigin({region,local:false}));
+  } catch {return false;}
+}
+
 /** With no merchantPage argument, suitable for chrome.scripting.executeScript in MAIN.
  * Endpoint/shape provenance: notes/product-adapter.md. No author backend or shop writes.
  */
@@ -123,7 +142,19 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
     }
     const startingPage = pageUrl.href;
     if(metricsRead&&metricsRead.pageUrl!==startingPage)throw scopeFailure('商品页面已切换，请重新打开网页内的 星轨入口。');
-    const merchant = useMerchantIdentity ? metricsRead?.merchant??await readMerchantIdentity(pageUrl, parseKeepingIntegers) : null;
+    // Only scheduled background reads carry a binding. Check it on both
+    // identity requests already made per page, without returning it to the UI.
+    const binding=options.expectedBindingKey;
+    const identityOptions=binding?{includeShopName:true}:undefined;
+    if(binding&&(!useMerchantIdentity||metricsRead||pageContext||!options.expectedSellerId||
+        !options.expectedOrigin||!options.expectedRegion))throw scopeFailure('商品任务缺少已核实的店铺来源。');
+    const merchant = useMerchantIdentity ? metricsRead?.merchant??await readMerchantIdentity(pageUrl, parseKeepingIntegers,identityOptions) : null;
+    const sellerType=options.expectedSellerType??merchant?.sellerType;
+    function verifyBinding(current){
+      if(binding&&(current.bindingKey!==binding||(sellerType&&current.sellerType&&sellerType!==current.sellerType)))
+        throw scopeFailure('商品任务的店铺授权或店型已变化。');
+    }
+    verifyBinding(merchant);
     let captured = merchant ? null : latestListRequest();
     if (!merchant && options.waitForList === true) {
       for (let attempt=0; !captured && attempt<12; attempt++) {
@@ -204,7 +235,8 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
     async function confirmScope(){
       assertScope();
       if(!merchant)return;
-      const current=await readMerchantIdentity(pageUrl, parseKeepingIntegers);
+      const current=await readMerchantIdentity(pageUrl, parseKeepingIntegers,identityOptions);
+      verifyBinding(current);
       if(current.sellerId!==sellerId||current.region!==merchant.region||current.local!==merchant.local)throw scopeFailure('店铺正在切换，请重新加载商品。');
     }
 
@@ -263,7 +295,8 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
       if(options.reportShopCount && path===listPath && page===1)listSource=u.href;
       const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),25000);
       try {
-        const response=await fetch(u.href,{method:body?'POST':'GET',headers:{...headers,...(body?metricsHeaders:listHeaders)},credentials:'include',...(merchant?{redirect:'error'}:{}),...(body?{body:JSON.stringify(body)}:{}),signal:controller.signal});
+        const response=await fetch(u.href,{method:body?'POST':'GET',headers:{...headers,...(body?metricsHeaders:listHeaders)},credentials:'include',...(merchant?{redirect:'error'}:{}),
+          ...(binding?{cache:'no-store',referrerPolicy:'no-referrer'}:{}),...(body?{body:JSON.stringify(body)}:{}),signal:controller.signal});
         const verification=()=>Object.assign(failure('请先在 TikTok Shop 商家后台完成人工验证，再点击重试。'),{manualVerification:true});
         if(response.headers.get('bdturing-verify')||response.headers.get('x-vc-bdturing-parameters'))throw verification();
         const raw=await response.text();
@@ -305,6 +338,10 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
     const total=numeric(data.total_product_count);
     if(!Number.isSafeInteger(total)||total<0)throw failure('TikTok Shop 返回的商品总量或分页结构异常。');
     if(options.countOnly){await confirmScope();return {total,context};}
+    if(binding&&page===1&&total>=10000&&options.captureCatalog&&options.storeList&&listSource){
+      await confirmScope();
+      return {products:[],total,page,pageSize,context,shopReceipt:{sourceUrl:listSource,rawCount:data.total_product_count}};
+    }
     const reportedSize=numeric(data.page_size);
     const batchSize=Number.isSafeInteger(reportedSize)&&reportedSize>0&&reportedSize<=100?reportedSize:pageSize;
     const needsProducts=total>0&&(page-1)*batchSize<total;

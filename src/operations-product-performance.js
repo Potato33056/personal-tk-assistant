@@ -1,5 +1,5 @@
 import {operationsShopKey} from './operations-model.js';
-import {readProducts,readSellerPageQuery} from './product-adapter.js';
+import {isTablessSeller,readProducts,readSellerPageQuery} from './product-adapter.js';
 import {normalizeProductStats,recentProductDates} from './operations-product-values.js';
 import {shopHealthPacer,isRateLimited} from './shop-health-adapter.js';
 import {merchantPause} from './operations-metric-sync.js';
@@ -10,8 +10,9 @@ const critical=error=>error.scopeChanged||[401,403,409].includes(error.status);
 
 // A partial page is not a new snapshot. Restrict every request to IDs from the
 // authorized catalog, never the visible selection or a product supplied by a tab.
-async function readWindow({bound,ids,dateRange,context,read,pace}) {
+async function readWindow({bound,ids,dateRange,context,read,pace,stale}) {
   const {sellerId,origin,region}=bound.shop;
+  const ownership=bound.tabless?{expectedBindingKey:bound.shop.bindingKey,expectedSellerType:bound.shop.sellerType}:{};
   const values=new Map();
   for(let start=0;start<ids.length;start+=100){
     const batch=ids.slice(start,start+100);
@@ -19,8 +20,9 @@ async function readWindow({bound,ids,dateRange,context,read,pace}) {
     for(let page=0;page<pages;page++){
       await pace();
       await bound.assertPage();
+      if(stale())throw incomplete();
       const reply=await read({metricsOnly:true,metricsPage:page,metricsProductIds:batch,performanceVersion:1,dateRange,
-        expectedSellerId:sellerId,expectedOrigin:origin,expectedRegion:region},bound.url,context);
+        expectedSellerId:sellerId,expectedOrigin:origin,expectedRegion:region,...ownership},bound.url,context);
       await bound.assertPage();
       if(reply?.scopeChanged)throw changed();
       if(reply?.ok!==true){
@@ -43,6 +45,7 @@ async function readWindow({bound,ids,dateRange,context,read,pace}) {
 
 export function productPerformance({chrome,request,connection,bound,now,read=readProducts,pace=shopHealthPacer()}){
   const {tabId,documentId,url,shop}=bound;
+  const tabless=isTablessSeller(bound);
   const scope={key:operationsShopKey(shop),bindingKey:shop.bindingKey};
   const local=chrome.storage.local;
   const pending='operationsPerformancePending:'+JSON.stringify([connection.origin,connection.username,scope.bindingKey,scope.key]);
@@ -73,14 +76,22 @@ export function productPerformance({chrome,request,connection,bound,now,read=rea
        new Set(ids).size!==ids.length||!ids.every(id=>typeof id==='string'&&/^\d{1,32}$/.test(id)))throw changed();
     const observedAt=now(),dateRange=recentProductDates(7,observedAt);
     const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+    // Long worker reads can span a sleep or a change of calendar day. Keep
+    // the last good period and let the service schedule a fresh read.
+    const stale=()=>tabless&&(recentProductDates(7,now())[1]!==dateRange[1]||
+      Intl.DateTimeFormat().resolvedOptions().timeZone!==timeZone);
     const ticket={autoId,sequence};
     let items,retry;
     try{
       await bound.assertCurrent();
-      const [page]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
-        world:'MAIN',func:readSellerPageQuery,args:[url]});
-      if(page?.documentId!==documentId||page.frameId!==0)throw changed();
-      items=await readWindow({bound,ids,dateRange,context:page.result,read,pace});
+      let context=null;
+      if(!tabless){
+        const [page]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
+          world:'MAIN',func:readSellerPageQuery,args:[url]});
+        if(page?.documentId!==documentId||page.frameId!==0)throw changed();
+        context=page.result;
+      }
+      items=await readWindow({bound,ids,dateRange,context,read,pace,stale});
       await bound.assertCurrent();
     }catch(error){
       if(critical(error))throw error;
@@ -91,6 +102,7 @@ export function productPerformance({chrome,request,connection,bound,now,read=rea
     // ambiguous write or cache the merchant's response in extension storage.
     await bound.assertPage();
     await local.set({[pending]:ticket});
+    if(items&&stale())items=undefined;
     let reply;
     try{
       reply=await send('performance',{...ticket,observedAt,dateRange,timeZone,
@@ -111,5 +123,5 @@ export function productPerformance({chrome,request,connection,bound,now,read=rea
       !items?'performanceFailed':reply.partial?'performancePartial':'performance');
     return {status,nextSyncAt:reply?.nextSyncAt};
   }
-  return Number.isInteger(tabId)&&tabId>0&&documentId?{reconcile,run}:{reconcile};
+  return tabless||(!bound.tabless&&Number.isInteger(tabId)&&tabId>0&&documentId)?{reconcile,run}:{reconcile};
 }

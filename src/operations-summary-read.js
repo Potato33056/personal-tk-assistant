@@ -1,4 +1,4 @@
-import {merchantApiOrigin, merchantSellerType} from './product-adapter.js';
+import {matchesSellerPage, merchantApiOrigin, merchantSellerType} from './product-adapter.js';
 import {parseSellerJson} from './seller-json.js';
 import {GROUP_RISK_LABEL} from './operations-model.js';
 import {readDeposit, readFunds} from './operations-finance-read.js';
@@ -80,16 +80,6 @@ function normalizeSps(release, beta, preview) {
   if (([null, '', '--'].includes(score) && rank == null) ||
       (score === undefined && rank === undefined && object(version))) return {sps_score: null};
   throw new Error('SPS 分数无效，保留上次结果。');
-}
-
-// A local seller page can use a regional cross-border API. Match the page
-// against the verified shop country, never infer an API from the page host.
-function matchesSellerPage(page, region) {
-  const match = /^seller(?:[.-]([a-z]{2}))?\.(tiktokshopglobalselling|tiktokglobalshop|tiktokshop|tiktok|tokopedia)\.com$/.exec(page.hostname);
-  if (!match || (match[2] === 'tokopedia' && region !== 'ID')) return false;
-  const codes = ['GB','UK'].includes(region) ? ['GB','UK'] : [region];
-  const sameRegion = code => codes.includes(code.toUpperCase());
-  return (!match[1] || sameRegion(match[1])) && page.searchParams.getAll('shop_region').every(sameRegion);
 }
 
 function sourceContext({shop, tabId, documentId, url, sourceUrl, independent, pageContext, tabless}) {

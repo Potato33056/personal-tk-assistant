@@ -42,7 +42,7 @@ export async function productPerformance(tx,action,input,site,run,deviceDigest,a
   const same=prior&&prior.deviceDigest===deviceDigest&&prior.autoId===autoId;
   if(action==='performance-status')return same&&prior.sequence===sequence?prior.result:{saved:false};
   if(!liveAuto(lease,autoId,deviceDigest,at,'performanceEnabled',bindingKey))changed();
-  const gate=performanceWindow(run,site.count,prior,bindingKey,at,lease.loginRefresh&&state.login?.performance);
+  const gate=performanceWindow(run,site.count,prior,bindingKey,at,lease.loginRefresh&&state.login?.performance,site.summary_request);
   if(action==='performance-ids'){
     if(state.blocked||state.limitedUntil>at)return {skip:'disabled'};
     if(gate.skip)return gate;
@@ -57,6 +57,9 @@ export async function productPerformance(tx,action,input,site,run,deviceDigest,a
       typeof failed!=='boolean'||!Number.isSafeInteger(observedAt)||observedAt<=0||observedAt>at+60000||
       observedAt<lease.expiresAt-hour-60000||!['blocked','limited','denied',undefined].includes(retry)||
       (failed?input.items!==undefined:retry!==undefined))invalid();
+  // A fresh device grant cannot roll a verified reporting period backwards.
+  // Accept a failure receipt so the worker can still schedule its retry.
+  if(!failed&&observedAt<prior?.observedAt)invalid();
   const range=failed?null:period(input);
   const rows=failed?null:readings(input.items,run.expected);
   const digest=createHash('sha256').update(JSON.stringify([observedAt,range,rows,retry])).digest('hex');

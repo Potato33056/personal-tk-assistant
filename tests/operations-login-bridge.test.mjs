@@ -6,6 +6,8 @@ import {createOperationsBridge} from '../src/operations-bridge.js';
 import {autoStatusKey,dueAlarm} from '../src/operations-auto-sync.js';
 import {readShopMetric} from '../src/operations-summary-read.js';
 import {readShopHealth,fetchShopHealthRequestInPage} from '../src/shop-health-adapter.js';
+import {operationsShopKey} from '../src/operations-model.js';
+import {productMetricKeys,recentProductDates} from '../src/operations-product-values.js';
 
 const origin='https://operations.invalid', username='local-fixture', now=Date.UTC(2026,11,15);
 const app={url:'chrome-extension://'+'a'.repeat(32)+'/app.html'};
@@ -440,4 +442,105 @@ test('no seller tabs: login reads healthy parts, then retries only missing depos
   assert.equal(f.starts().length,starts);
   assert.deepEqual(requests,[]);
   assert.match(f.session[autoStatusKey].message,/商家站点访问权限/);
+});
+
+test('a count-only recheck may supersede a prior catalog success but never a retry or a pending upload',async t=>{
+  const f=profile(t);
+  f.local.operationsAccountSession={origin,username,credential:'retained',autoSyncVersion:1};
+  const id=JSON.stringify([origin,username,th.bindingKey,operationsShopKey(th)]);
+  const clock='operationsProductSync:'+id;
+  let refresh=false;
+  f.reply=async route=>({
+    'auto/start':{autoId:'lease',catalogRefresh:refresh,expiresAt:now+60000,healthEnabled:false,productEnabled:true},
+    'products/preflight':{skip:'recent'},
+    'products/status':{status:'incomplete'},
+    'auto/finish':{released:true}
+  })[route];
+  for(const [grant,prior,expected] of [[false,{},0],[true,{retry:true},0],[true,{pending:'old'},0],[true,{},1]]){
+    f.calls.length=0;
+    refresh=grant;
+    f.local[clock]={until:now+14*3600000,...prior};
+    await f.startup();
+    assert.equal(f.starts()[0].loginRefresh,undefined);
+    assert.equal(f.calls.filter(c=>c.route==='products/preflight').length,expected);
+    if(prior.pending)assert.equal(f.local[clock].pending,'old');
+  }
+});
+
+test('no seller tabs: a lost catalog receipt is confirmed before analytics, without uploading twice',{skip},async t=>{
+  const f=profile(t),shop={...th,sellerType:2};
+  f.actual.set(shop.origin,shop);
+  const {fixture}=await import('../operations-service/acceptance-fixture.mjs');
+  const service=await fixture(t,{fixtureMode:false,now:()=>f.time});
+  const owner=await service.device(),web=await service.website(),errors=[];
+  await service.request('device/shops/bind',owner,{shop});
+  await service.request('device/product-flags',owner,{name:'product_auto_sync_enabled',enabled:true});
+  const website=async()=>(await service.request('products',web,{page:'products',tab:'all',shop:operationsShopKey(shop)})).data;
+  const ids=Array.from({length:51},(_,i)=>String(9007199254740995000n+BigInt(i)));
+  const stats=Object.fromEntries(productMetricKeys.map(k=>[k,k.endsWith('gmv')?{amount:'12.3100',currency:'THB'}:0]));
+  const pages=[],batches=[];
+  let offline=true;
+  f.reply=async(route,body,authorization)=>{
+    if(route==='login')return {username,credential:owner.authorization.slice(7),autoSyncVersion:1};
+    if(route==='products/status'&&offline)throw new TypeError('offline');
+    let reply;
+    try{reply=(await service.request('device/'+route,{authorization},body)).data;}
+    catch(error){errors.push(error);throw error;}
+    if(route==='products/complete'&&offline)throw new TypeError('reply lost');
+    return reply;
+  };
+  f.merchant=(url,options)=>{
+    const ok=data=>Response.json({code:0,data});
+    try{
+      assert.equal(url.origin,shop.origin);
+      assert.equal(options.credentials,'include');
+      if(url.pathname.endsWith('/common/get'))return ok({seller:{
+        seller_id:shop.sellerId,shop_region:shop.region,seller_type:2},
+        global_seller:{global_seller_id:shop.bindingKey.slice(0,-2),base_region:shop.region}});
+      assert.equal(url.searchParams.get('oec_seller_id'),shop.sellerId);
+      assert.equal(url.searchParams.has('fp'),false);
+      if(url.pathname.endsWith('/product/local/products/list')){
+        const page=Number(url.searchParams.get('page_number'));
+        pages.push(page);
+        return ok({page_size:50,total_product_count:ids.length,
+          products:ids.slice((page-1)*50,page*50).map(product_id=>({product_id,product_name:'模拟商品',
+            total_available_stock:0,product_status:2,private:'not-for-upload',
+            effective_promotions:[{promotion_id:'53',promotion_name:'模拟促销'}]}))});
+      }
+      assert.ok(url.pathname.endsWith('/ttp/product/list'));
+      const batch=JSON.parse(options.body).request.filter.product_ids;
+      batches.push(batch);
+      return ok({items:batch.map(product_id=>({meta:{product_id},stats:{...stats,buyer:'not-for-upload'}}))});
+    }catch(error){errors.push(error);throw error;}
+  };
+  await f.send(login,app);
+  const first=await f.done();
+  assert.deepEqual(errors,[]);
+  assert.match(first,/待核对/);
+  assert.equal(f.starts()[0].performanceVersion,1);
+  assert.deepEqual(pages,[1,2]);
+  assert.deepEqual(batches,[]);
+  const key=Object.keys(f.local).find(k=>k.startsWith('operationsProductSync:'));
+  assert.ok(f.local[key].pending);
+  assert.equal((await website()).visible[0].performance,undefined);
+  offline=false;
+  f.time+=300000;
+  const cut=f.calls.length;
+  f.send=f.restart();
+  await f.startup();
+  assert.deepEqual(errors,[]);
+  assert.equal(f.calls[cut].route,'products/status');
+  assert.equal(f.local[key].pending,undefined);
+  assert.deepEqual(pages,[1,2]);
+  assert.deepEqual(batches,[ids]);
+  assert.equal(f.calls.filter(c=>c.route==='products/complete').length,1);
+  assert.equal(f.calls.filter(c=>c.route==='products/upload').length,1);
+  const row=(await website()).visible[0];
+  assert.equal(row.offer.stock,0);
+  assert.equal(row.offer.promotions[0].promotion_name,'模拟促销');
+  assert.deepEqual(row.performance.stats,stats);
+  assert.deepEqual(row.performance.dateRange,recentProductDates(7,f.time));
+  assert.doesNotMatch(JSON.stringify([f.local,f.calls,row]),/not-for-upload/);
+  await f.alarm({name:dueAlarm});
+  assert.deepEqual(batches,[ids]);
 });

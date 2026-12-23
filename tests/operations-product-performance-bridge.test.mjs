@@ -27,6 +27,107 @@ function setup(){
   return Object.assign(f,{bound,chrome,connection,now:()=>f.at,pace:async()=>{}});
 }
 
+function worker(){
+  const f=setup();
+  delete f.chrome.scripting;
+  delete f.chrome.webNavigation;
+  f.bound={shop:{...shop,sellerType:2},url:shop.origin,tabless:true,
+    assertPage:f.bound.assertPage,assertCurrent:f.bound.assertCurrent};
+  return f;
+}
+
+test('only an explicitly verified merchant origin permits a worker read without a document',()=>{
+  const f=worker();
+  for(const patch of [{tabless:false},{documentId:'lost'},{tabId:2},{tabId:2,documentId:'lost'},
+    {url:shop.origin+'/home'},{url:'https://seller.invalid'},{shop:{...shop,bindingKey:''}}]){
+    const job=productPerformance({...f,bound:{...f.bound,...patch}});
+    assert.equal(job.run,undefined);
+    assert.equal(typeof job.reconcile,'function');
+  }
+});
+
+test('worker keeps verified dates and sparse stats across batches, then checks a lost receipt without a reread',async()=>{
+  const f=worker(),ids=Array.from({length:101},(_,i)=>String(9007199254740993000n+BigInt(i)));
+  const reads=[],writes=[];
+  let offline=true;
+  f.request=async(_,route,body)=>{
+    if(route.endsWith('-ids'))return {sequence:7,product_ids:ids};
+    writes.push([route,body]);
+    if(offline)throw new TypeError('offline');
+    return {saved:true,partial:true};
+  };
+  f.read=async(options,url,context)=>{
+    const {metricsPage:page,metricsProductIds:batch}=options;
+    reads.push([batch.length,page,options.dateRange,url,context,options.expectedBindingKey,options.expectedSellerType]);
+    const pages=batch.length===1?1:2;
+    const stats=batch.length===1?[]:batch.slice(page*50,page*50+50).map(id=>[id,{pv:0,other:'private'}]);
+    return {ok:true,data:{page,complete:page+1===pages,totalPages:pages,stats}};
+  };
+  assert.equal((await productPerformance(f).run('round')).status,'unconfirmed');
+  assert.deepEqual(reads,[[100,0],[100,1],[1,0]].map(pair=>[...pair,recentProductDates(7,base),shop.origin,null,shop.bindingKey,2]));
+  assert.deepEqual(writes[0][1].items.map(row=>row.product_id),ids);
+  assert.deepEqual(writes[0][1].items[0].stats,{pv:0});
+  assert.deepEqual(writes[0][1].items.at(-1).stats,{});
+  assert.deepEqual(Object.values(f.local),[{autoId:'round',sequence:7}]);
+  offline=false;
+  assert.deepEqual(await productPerformance(f).reconcile(),{saved:true,partial:true});
+  assert.deepEqual(writes.map(([path])=>path),['products/performance','products/performance-status','products/performance-status']);
+  assert.equal(reads.length,3);
+  assert.deepEqual(f.local,{});
+});
+
+test('a worker discards mixed dates, a changed time zone and a midnight crossed before upload',async t=>{
+  const real=Intl.DateTimeFormat.prototype.resolvedOptions;
+  let switched=false;
+  t.mock.method(Intl.DateTimeFormat.prototype,'resolvedOptions',function(){
+    const current=real.call(this);
+    return switched?{...current,timeZone:current.timeZone==='UTC'?'Asia/Bangkok':'UTC'}:current;
+  });
+  for(const mode of ['date','zone','upload']){
+    switched=false;
+    const f=worker(),writes=[],pages=[];
+    f.request=async(_,route,body)=>{
+      if(route.endsWith('-ids'))return {sequence:8,product_ids:['1','2']};
+      writes.push(body);
+      return {saved:true,nextSyncAt:f.at+300000};
+    };
+    f.read=async({metricsPage:page})=>{
+      pages.push(page);
+      if(mode==='zone')switched=true;
+      if(mode==='date'||page===1)f.at+=86400000;
+      return {ok:true,data:{page,complete:page===1,totalPages:2,stats:[[String(page+1),{pv:42}]]}};
+    };
+    assert.equal((await productPerformance(f).run('round')).status,'performanceFailed',mode);
+    assert.deepEqual(pages,mode==='upload'?[0,1]:[0]);
+    assert.equal(writes.length,1);
+    assert.equal(writes[0].failed,true);
+    assert.equal(writes[0].items,undefined);
+  }
+});
+
+test('even the same seller cannot continue a tabless performance read under a different global binding',async t=>{
+  const f=worker(),writes=[];
+  let posts=0;
+  f.request=async(_,route,body)=>{
+    if(route.endsWith('-ids'))return {sequence:9,product_ids:['1','2']};
+    writes.push(body);
+    return {saved:true};
+  };
+  t.mock.method(globalThis,'fetch',async address=>{
+    const url=new URL(address);
+    if(url.pathname.endsWith('/seller/common/get'))return Response.json({code:0,data:{
+      seller:{seller_id:shop.sellerId,shop_region:shop.region,seller_type:2},
+      global_seller:{global_seller_id:posts?'790':'789',base_region:'TH'}}});
+    posts++;
+    return Response.json({code:0,data:{items:[{meta:{product_id:'1'},stats:{pv:23}}],
+      list_control:{next_pagination:{total_page:2}}}});
+  });
+  await assert.rejects(productPerformance(f).run('round'),{scopeChanged:true});
+  assert.equal(posts,1);
+  assert.deepEqual(writes,[]);
+  assert.deepEqual(f.local,{});
+});
+
 test('performance reads verified IDs in bounded batches and follows only consistent pages',async()=>{
   const f=setup(),ids=Array.from({length:101},(_,i)=>String(9007199254740993000n+BigInt(i)));
   const reads=[],writes=[];

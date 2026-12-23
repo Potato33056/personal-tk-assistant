@@ -67,6 +67,22 @@ test('cross-border product reads use Aurora regional hosts without a native list
   }
 });
 
+test('a worker checks the global binding and seller type before and after an otherwise identical catalog page',async()=>{
+  const opts={expectedBindingKey:'99-DEFT',expectedSellerType:1,expectedRegion:'ID',expectedSellerId:sellerId,
+    expectedOrigin:'https://seller-id.tokopedia.com',includeMetrics:false,captureCatalog:true};
+  for(const mode of ['changed','wrong','ok']){
+    let checks=0;
+    const {calls,sandbox}=setup({entries:[],onFetch:({url})=>{
+      if(new URL(url).pathname===identityPath)return merchantIdentity('ID',mode==='changed'&&checks++?2:1);
+    }});
+    const result=await sandbox.reader({...opts,...(mode==='wrong'?{expectedBindingKey:'999-DEFT'}:{})},opts.expectedOrigin,null);
+    assert.equal(result.ok,mode==='ok');
+    assert.equal(calls.length,mode==='wrong'?1:3);
+    if(!result.ok)assert.equal(result.scopeChanged,true);
+    assert.doesNotMatch(JSON.stringify(result),/bindingKey|99-DEFT|global_seller/);
+  }
+});
+
 test('cross-border reads stop on unavailable identities and discard a switched shop',async()=>{
   const denied=setup({entries:[],onFetch:()=>new Response(null,{status:403})});
   await assert.rejects(denied.read({},merchantPage),/店铺身份（HTTP 403）/);

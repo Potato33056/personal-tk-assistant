@@ -17,14 +17,21 @@ export function liveAuto(lease,id,digest,now,permission,bindingKey) {
     lease.expiresAt>now && lease[permission]===true && (!bindingKey || lease.bindingKey===bindingKey);
 }
 
+// A new summary reservation has no count yet. Until it commits, the last
+// automatic count still controls preflight and catalog eligibility.
+export function automaticCount(request){
+  if(!request?.groups?.includes('count'))return request?.previousAutomaticCount;
+  return request.autoId?request.sequence:undefined;
+}
+
 // Older completed catalogs can supply the first set of insights immediately.
 // A missing page, stale generation or changed count cannot authorize a read.
-export function performanceWindow(run,count,prior,binding,at,refresh=false){
+export function performanceWindow(run,count,prior,binding,at,refresh=false,request){
   const total=count?.value?.count;
   if(total===0)return {skip:'empty'};
   if(total>9999)return {skip:'too_many'};
   if(!run?.completed_at||run.cancelled||run.binding_key!==binding||count?.failedAt||
-    run.expected!==total||!productWindow(run,at).skip)return {skip:'incomplete'};
+    run.expected!==total||automaticCount(request)>Number(run.sequence)||!productWindow(run,at).skip)return {skip:'incomplete'};
   if(prior?.at>at&&(prior.failedAt||(!refresh&&prior.sequence===Number(run.sequence))))
     return {skip:'interval',nextSyncAt:prior.at};
   return {};
@@ -39,17 +46,23 @@ async function windows(tx,key,site,flags,at,input,binding,login) {
   // six-hour preflight window only for the current confirmed automatic
   // count, without recording a full catalog or delaying a manual read.
   const run=product && (await tx.query(`SELECT p.completed_at,p.started_at,p.cancelled,p.expected,p.sequence,p.binding_key,
-      s.summary->'count' AS count,s.summary_request ? 'autoId' AND (s.summary_request->'groups') ? 'count' AS automatic
+      s.summary->'count' AS count,s.summary_request
     FROM operations_shops s LEFT JOIN operations_product_runs p USING(shop_key)
     WHERE s.shop_key=$1`,[key])).rows[0];
   const count=run?.count, total=count?.value?.count;
-  const noCatalog=run?.automatic&&!count?.failedAt && (total===0 || total>9999);
-  const catalog=Math.max(productWindow(run,at,login?.catalog).next_sync_at??0,noCatalog?count.observedAt+6*hour:0);
+  const sequence=automaticCount(run?.summary_request);
+  const noCatalog=sequence&&!count?.failedAt && (total===0 || total>9999);
+  // A newer count-only observation owns the six-hour check across profiles.
+  // Only that previous completed generation can yield its success window.
+  const recent=productWindow(run,at,login?.catalog).next_sync_at;
+  const refresh=recent&&noCatalog&&run.completed_at&&sequence>Number(run.sequence);
+  const catalog=Math.max(refresh?0:recent??0,noCatalog?count.observedAt+6*hour:0);
   const performance=input.performanceVersion===1;
   const prior=site.metric_sync?.performance;
-  const window=performance&&product&&performanceWindow(run,count,prior,binding,at,login?.performance);
+  const window=performance&&product&&performanceWindow(run,count,prior,binding,at,login?.performance,run.summary_request);
   const nextSyncAt=Math.min(...[due,catalog,window?.nextSyncAt].filter(t=>t>at));
   return {healthEnabled:health && due<=at,productEnabled:product && catalog<=at,
+    ...(refresh&&catalog<=at?{catalogRefreshSequence:Number(run.sequence)}:{}),
     ...(performance?{performanceVersion:1,performanceEnabled:product&&!(prior?.failedAt&&prior.at>at)&&(catalog<=at||!window.skip)}:{}),
     ...(Number.isFinite(nextSyncAt)?{nextSyncAt}:{})};
 }
@@ -152,7 +165,7 @@ export async function reserveAuto(tx,key,bindingKey,deviceId,deviceDigest,now,in
     delete state.blocked;
     await tx.query("UPDATE operations_shops SET metric_sync=metric_sync-'blocked' WHERE shop_key=$1",[key]);
   }
-  const due=await windows(tx,key,site,flags,at,input,bindingKey,login);
+  const {catalogRefreshSequence,...due}=await windows(tx,key,site,flags,at,input,bindingKey,login);
   const metrics=metricWindow(input,state,healthAllowed,at,due,login);
   if(metrics.metricDue?.length){
     const {rows:[row]}=await tx.query("SELECT nextval('operations_summary_sequence') AS sequence");
@@ -163,9 +176,10 @@ export async function reserveAuto(tx,key,bindingKey,deviceId,deviceDigest,now,in
   const refresh=login&&(login.snapshot&&due.healthEnabled||login.catalog&&due.productEnabled||
     login.performance&&due.performanceEnabled||metrics.metricDue?.some(part=>login.metrics.includes(part)));
   const result={autoId:randomBytes(16).toString('base64url'),expiresAt:at+hour,healthAllowed,...due,...metrics,
+    ...(catalogRefreshSequence?{catalogRefresh:true}:{}),
     ...(refresh?{loginRefresh:true}:{})};
   await tx.query('UPDATE operations_shops SET auto_sync=$2,metric_sync=$3 WHERE shop_key=$1',
-    [key,JSON.stringify({...result,deviceId,deviceDigest,bindingKey,metricEnabled:!!metrics.metricSequence}),JSON.stringify(state)]);
+    [key,JSON.stringify({...result,catalogRefreshSequence,deviceId,deviceDigest,bindingKey,metricEnabled:!!metrics.metricSequence}),JSON.stringify(state)]);
   return result;
 }
 

@@ -73,7 +73,7 @@ try {
             return Response.json({autoId:'ticket',expiresAt:Date.now()+3600000,
               performanceVersion:1,performanceEnabled:!fixture.onlyMetrics,
               metricVersion:1,metricSequence:987,financeVersion:1,payoutRateChars:32,
-              metricDue:['identity','sps','growth','deposit','deposit_flows','deposit_refunds','statement','payouts'],
+              metricDue:fixture.onlyProducts?[]:['identity','sps','growth','deposit','deposit_flows','deposit_refunds','statement','payouts'],
               productEnabled:!fixture.onlyMetrics,healthEnabled:false,healthAllowed:false});
           }
           if(route==='products/preflight')return Response.json({run:true,shop_id:identity.data.seller.seller_id});
@@ -355,7 +355,8 @@ try {
     await chrome.storage.session.clear();
     Object.assign(fixture,{automatic:true,starts:0,uploads:[],catalog:[],messages:[],badges:false,productRequests:0,queries:[],
       paired:true,loseReply:false,loseFailure:false,due:false});
-    chrome.permissions.contains=async details=>details.origins?.[0]===api+'/*';
+    const contains=chrome.permissions.contains.bind(chrome.permissions);
+    chrome.permissions.contains=async details=>details.origins?.[0]===api+'/*'||contains(details);
   },api);
   challengeDeposit=false;
   const tabs=await Promise.all([context.newPage(),context.newPage()]);
@@ -404,7 +405,8 @@ try {
   assert.deepEqual({unknown:state.unknown,errors},{unknown:[],errors:[]});
   assert.equal(state.starts,1);
   assert.equal(state.start.metricVersion,1);
-  assert.equal(state.start.resumeMetrics,true);
+  assert.equal(state.start.loginRefresh,true);
+  assert.equal(state.start.resumeMetrics,undefined);
   assert.equal(state.productRequests,0);
   assert.deepEqual(state.queries,[]);
   assert.equal(state.performance,null);
@@ -416,6 +418,35 @@ try {
   assert.equal(state.uploads[4].value.funds.payouts[0].amount,'400.3400');
   assert.doesNotMatch(JSON.stringify(state.uploads),/PRIVATE|9007199254740996888/);
   console.log('MV3 仅有普通商家后台首页，商品与健康同步关闭，登录后自动读取经营、保证金、账单及回款，商品请求为零。');
+
+  // Keep only the verified origin from the previous login. The worker must
+  // discover the same seller and read both datasets without creating a tab.
+  await Promise.all(tabs.map(tab=>tab.close()));
+  await worker.evaluate(async()=>{
+    const hint=await chrome.storage.local.get('operationsObservedSeller');
+    await chrome.storage.local.clear();
+    await chrome.storage.local.set(hint);
+    await chrome.storage.session.clear();
+    Object.assign(fixture,{onlyMetrics:false,onlyProducts:true,starts:0,uploads:[],catalog:[],released:null,
+      productRequests:0,queries:[],performance:null,created:0});
+    chrome.tabs.onCreated.addListener(()=>fixture.created++);
+  });
+  apiRequests.length=0;
+  assert.equal((await login()).ok,true);
+  state=await until(s=>s.released,20000);
+  assert.deepEqual({unknown:state.unknown,errors,apiRequests},{unknown:[],errors:[],apiRequests:[]});
+  assert.equal(state.created,0);
+  assert.equal(state.starts,1);
+  assert.equal(state.start.loginRefresh,true);
+  assert.equal(state.released?.autoId,'ticket');
+  assert.equal(state.start.shop.origin,merchantOrigin);
+  assert.deepEqual(state.uploads.map(x=>x.group),[undefined,'count']);
+  assert.equal(state.productRequests,3);
+  assert.deepEqual(order(state.catalog),fullRun);
+  assert.deepEqual(state.queries.map(q=>q.filter.product_ids),[products.map(p=>p.product_id)]);
+  assert.equal(state.performance.sequence,state.catalog.at(-1).body.sequence);
+  assert.equal(state.performance.items.length,5);
+  console.log('MV3 关闭全部商家页后登录，后台确认同店 3 页目录与 5 件商品经营数据，未创建标签页。');
 } finally {
   await context.close();
 }

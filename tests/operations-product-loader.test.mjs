@@ -235,12 +235,13 @@ function automatic(t) {
   t.mock.method(globalThis,'fetch',async address=>{
     const request=new URL(address);
     assert.equal(request.origin,site.origin);
-    if(request.pathname==='/api/v3/seller/common/get')return Response.json({code:0,data:{seller:{
+    if(request.pathname==='/api/v3/seller/common/get')return Response.json({code:0,data:{global_seller:state.globalSeller,seller:{
       seller_id:site.sellerId,shop_region:'TH',seller_type:2
     }}});
     assert.equal(request.pathname,'/api/v1/product/local/products/list');
     state.lists.push(request.searchParams.get('page_number'));
-    await state.onList?.();
+    const reply=await state.onList?.(request);
+    if(reply instanceof Response)return reply;
     return Response.json({code:state.challenge?10000:0,data:payload});
   });
   const request=async (session,path,body)=>{
@@ -267,6 +268,129 @@ function automatic(t) {
     },...opts});
   return Object.assign(state,{run,bound,data,chrome,request,paths:()=>state.calls.map(c=>c.path)});
 }
+
+function backgroundCatalog(t,total){
+  const s=automatic(t);
+  delete s.chrome.scripting;
+  delete s.chrome.webNavigation;
+  delete s.bound.tabId;
+  delete s.bound.documentId;
+  Object.assign(s.bound,{tabless:true,url:site.origin});
+  s.bound.shop.sellerType=2;
+  s.globalSeller={global_seller_id:'9007199254740994000',base_region:'TH'};
+  s.onList=url=>{
+    const page=Number(url.searchParams.get('page_number'));
+    const size=Number(url.searchParams.get('page_size'));
+    assert.equal(size,50);
+    assert.equal(url.searchParams.has('fp'),false);
+    s.payload.total_product_count=String(total);
+    if(total>=10000)delete s.payload.products;
+    else s.payload.products=pageData(page,total,size).products.map(row=>({product_id:row.id,product_name:row.title}));
+    s.edit?.(page);
+  };
+  return s;
+}
+
+test('verified background catalogs read 1 to 9999 items without tabs and report only the count outside that range',async t=>{
+  t.mock.method(Math,'random',()=>0);
+  for(const total of [0,1,9999,10000]){
+    const s=backgroundCatalog(t,total);
+    let refreshed=false;
+    const result=await s.run({refreshRisks:async()=>{refreshed=true;}});
+    assert.equal(refreshed,false);
+    assert.deepEqual(s.reads,[]);
+    assert.deepEqual(s.calls[2].body.value,{count:total});
+    if(!total||total===10000){
+      assert.equal(result.status,total?'too_many':'empty');
+      assert.equal(result.nextSyncAt,now()+6*3600000);
+      assert.deepEqual(s.lists,['1']);
+      assert.deepEqual(s.paths(),['products/preflight','summary/start','summary/finish']);
+    }else{
+      assert.equal(result.status,'completed');
+      assert.equal(new Set(s.lists).size,Math.ceil(total/50));
+      assert.equal(s.calls.filter(c=>c.path==='products/upload').length,Math.ceil(total/200));
+      assert.equal(s.calls.at(-1).path,'products/complete');
+      assert.deepEqual(s.calls.at(-1).body.product_ids,
+        Array.from({length:total},(_,i)=>String(9007199254740995000n+BigInt(i))));
+    }
+  }
+});
+
+test('a missing tab cannot turn into a background grant, and a partial or foreign catalog cannot publish',async t=>{
+  t.mock.method(Math,'random',()=>0);
+  for(const patch of [{tabless:false},{tabId:5},{documentId:'old'},{url:site.origin+'/home'},{url:'https://other.invalid'}]){
+    const s=backgroundCatalog(t,1);
+    Object.assign(s.bound,patch);
+    assert.equal((await s.run()).status,'disabled');
+    assert.deepEqual(s.calls,[]);
+    assert.deepEqual(s.lists,[]);
+  }
+  for(const failure of ['duplicate','missing','count','binding','session']){
+    const s=backgroundCatalog(t,51);
+    s.edit=page=>{
+      if(page!==2)return;
+      if(failure==='duplicate')s.payload.products[0].product_id='9007199254740995000';
+      if(failure==='missing')s.payload.products=[];
+      if(failure==='count')s.payload.total_product_count='52';
+      if(failure==='binding')s.globalSeller.global_seller_id='22';
+      if(failure==='session')s.stored={...account,credential:'changed'};
+    };
+    const result=await s.run().catch(error=>{
+      assert.equal(error.scopeChanged,true);
+      return {status:'changed'};
+    });
+    assert.ok(['failed','changed'].includes(result.status),failure);
+    assert.deepEqual(s.paths(),['products/preflight'],failure);
+    assert.equal(s.data[clock],undefined);
+  }
+});
+
+test('background uploads revalidate after preparation and before publication, preserving the existing receipt',async t=>{
+  for(const stopAfter of ['products/begin','products/upload']){
+    const s=backgroundCatalog(t,1);
+    s.onRequest=path=>{
+      if(path===stopAfter)s.bound.assertCurrent=async()=>{throw Object.assign(Error('switched'),{scopeChanged:true});};
+    };
+    await assert.rejects(s.run(),{scopeChanged:true});
+    assert.equal(s.paths().at(-1),stopAfter);
+    assert.equal(s.data[clock].pending,'upload-key');
+    assert.equal(s.paths().includes('products/complete'),false);
+  }
+});
+
+test('a concurrent page failure must not hide a merchant throttle or expired login',async t=>{
+  t.mock.method(Math,'random',()=>0);
+  for(const [status,expected] of [[429,'limited'],[401,'blocked']]){
+    const s=backgroundCatalog(t,101),first=s.onList,entered=Promise.withResolvers();
+    s.onList=async url=>{
+      const page=url.searchParams.get('page_number');
+      if(page==='1')return first(url);
+      if(page==='2'){
+        await entered.promise;
+        return new Response('',{status:503});
+      }
+      entered.resolve();
+      return new Response('',{status});
+    };
+    assert.equal((await s.run()).status,expected);
+    assert.deepEqual(s.paths(),['products/preflight']);
+  }
+});
+
+test('lost background catalog receipt is checked on restart without reading or writing the list twice',async t=>{
+  const s=backgroundCatalog(t,1);
+  s.onRequest=path=>{
+    if(path==='products/complete'||path==='products/status')throw TypeError('offline');
+  };
+  assert.equal((await s.run()).status,'unconfirmed');
+  assert.equal(s.data[clock].pending,'upload-key');
+  s.onRequest=path=>path==='products/status'?{status:'completed',next_sync_at:now()+3600000}:undefined;
+  const previous=s.calls.length;
+  assert.equal((await s.run()).status,'completed');
+  assert.deepEqual(s.paths().slice(previous),['products/status']);
+  assert.deepEqual(s.lists,['1']);
+  assert.equal(s.data[clock].pending,undefined);
+});
 
 test('scheduled catalog uses a verified first page, count and grant, never a product-only cache or page input',async t=>{
   const s=automatic(t);

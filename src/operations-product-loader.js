@@ -1,7 +1,7 @@
 import {operationsShopKey} from './operations-model.js';
 import {matchesReceipt,summaryReceipt,summaryWriter,syncDueShopMetrics} from './operations-summary-sync.js';
 import {checkProductPreflight,createProductPages,productUploadBlock,reconcileCatalog,scheduleProductSync,uploadCatalog} from './operations-product-sync.js';
-import {readProducts,readSellerPageQuery} from './product-adapter.js';
+import {isTablessSeller,readProducts,readSellerPageQuery} from './product-adapter.js';
 import {isRateLimited} from './shop-health-adapter.js';
 
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -132,26 +132,31 @@ export async function checkAutomaticReceipts({chrome,request,connection,bound,no
   }
 }
 
-// A scheduled run gets a server-issued grant and a pinned seller document.
+// A scheduled run uses a pinned seller document or a verified background origin.
 // No iframe, cached product list or caller-supplied row can supply the count.
 export async function runAutomaticProducts({chrome,storedSession,request,connection,bound,autoId,healthEnabled,healthSynced,
     now=Date.now,refreshRisks,read,metricVersion,loginRefresh}) {
-  if(!connection?.credential||!autoId||!bound?.shop?.bindingKey||!Number.isInteger(bound.tabId))return {status:'disabled'};
+  const tabless=bound?.tabless===true;
+  if(!connection?.credential||!autoId||!bound?.shop?.bindingKey||
+    (tabless?!isTablessSeller(bound):!Number.isInteger(bound.tabId)))return {status:'disabled'};
   const {shop:site,tabId,url}=bound;
   const {bindingKey,sellerId,origin,region}=site;
   const scope={key:operationsShopKey(site),bindingKey};
   const id=identity(connection,site),local=chrome.storage.local;
   const account=[connection.origin,connection.username];
   const pendingKey='operationsSummaryPending:'+id;
-  const frame=()=>chrome.webNavigation.getFrame({tabId,frameId:0});
+  const frame=()=>tabless?undefined:chrome.webNavigation.getFrame({tabId,frameId:0});
   const documentId=bound.documentId||(await frame())?.documentId;
   const assertPage=async()=>{
     await bound.assertPage();
     const [page,current]=await Promise.all([frame(),storedSession()]);
-    if(!documentId||page?.documentId!==documentId||page.url!==url||
-        !sameSession(connection,current)||identity(connection,site)!==id)stopped();
+    if(!tabless&&(!documentId||page?.documentId!==documentId||page.url!==url))stopped();
+    if(!sameSession(connection,current)||identity(connection,site)!==id)stopped();
   };
   const send=async(route,body)=>{
+    // Fingerprinting can outlive a merchant session. Recheck the binding at
+    // upload boundaries, not once per image, and again before publication.
+    if(tabless&&['summary/finish','products/upload','products/complete'].includes(route))await bound.assertCurrent();
     await assertPage();
     const result=await request(connection,route,body);
     await assertPage();
@@ -189,12 +194,16 @@ export async function runAutomaticProducts({chrome,storedSession,request,connect
       await assertPage();
       if(await productUploadBlock(account,scope,local,now(),refreshUntil))stopped();
     };
-    const [page]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
-      world:'MAIN',func:readSellerPageQuery,args:[url]});
-    if(page?.documentId!==documentId||page.frameId!==0)stopped();
+    let context=null;
+    if(!tabless){
+      const [page]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
+        world:'MAIN',func:readSellerPageQuery,args:[url]});
+      if(page?.documentId!==documentId||page.frameId!==0)stopped();
+      context=page.result;
+    }
     const observedAt=now();
-    const {items,total,sourceUrl}=await readCatalog({site,pageSize:50,check,pause:delay,
-      readPage:options=>readProducts(options,url,page.result)});
+    const {items,total,sourceUrl}=await readCatalog({site,pageSize:50,check,pause:delay,tabless,
+      readPage:options=>readProducts(options,url,context)});
     await bound.assertCurrent();
     await check();
     const start=await send('summary/start',{autoId,shop:{bindingKey,sellerId,region,origin},observedAt,
@@ -205,7 +214,7 @@ export async function runAutomaticProducts({chrome,storedSession,request,connect
     const save=summaryWriter(local,send,scope,pendingKey,sequence);
     const count=await save({group:'count',observedAt,value:{count:total}});
     if(!count?.saved)return result('unconfirmed');
-    const metrics=metricVersion===1||start.metricVersion===1?'completed':await syncDueShopMetrics({bound:{...bound,documentId,assertPage,sourceUrl,payoutRateChars:start.payoutRateChars},
+    const metrics=tabless||metricVersion===1||start.metricVersion===1?'completed':await syncDueShopMetrics({bound:{...bound,documentId,assertPage,sourceUrl,payoutRateChars:start.payoutRateChars},
       clockKey:'operationsShopMetrics:'+id,local,save,now,read,accountScope:connection.credential,
       financeVersion:start.financeVersion,healthEnabled:healthEnabled!==false&&start.healthEnabled===true,healthSynced});
     if(['blocked','unconfirmed'].includes(metrics))return result(metrics);
@@ -213,13 +222,13 @@ export async function runAutomaticProducts({chrome,storedSession,request,connect
     if(start.productVersion!==1)return result('partial');
     await bound.assertCurrent();
     const uploaded=await uploadCatalog({items,total,scope:{...scope,sequence},account,local,now,assertPage,refreshUntil,
-      request:send,silent:true,refresh:async()=>refreshRisks?.(connection,bound,assertPage)});
+      request:send,silent:true,refresh:tabless?undefined:async()=>refreshRisks?.(connection,bound,assertPage)});
     if(uploaded?.status==='completed')return result(metrics);
     return result(uploaded?.skip==='unconfirmed'?'unconfirmed':'partial');
   } catch(error) {
     if(critical(error))throw error;
     if(error.merchantStatus===403)return result('denied');
-    if(error.manualVerification)return result('blocked');
+    if(error.manualVerification||error.merchantStatus===401)return result('blocked');
     if(error.rateLimited)return result('limited');
     if((await local.get(pendingKey))[pendingKey])return result('unconfirmed');
     if(await productUploadBlock(account,scope,local,now())==='unconfirmed'){
@@ -229,7 +238,7 @@ export async function runAutomaticProducts({chrome,storedSession,request,connect
   }
 }
 
-async function readCatalog({site,pageSize,readPage,check,pause}) {
+async function readCatalog({site,pageSize,readPage,check,pause,tabless}) {
   if(!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>100)stopped();
   const pages=createProductPages({sender:{},epoch:0});
   let failed=false;
@@ -237,6 +246,7 @@ async function readCatalog({site,pageSize,readPage,check,pause}) {
     await check();
     if(failed)stopped();
     const response=await readPage({page,pageSize,expectedSellerId:site.sellerId,expectedOrigin:site.origin,
+      ...(tabless?{expectedBindingKey:site.bindingKey,expectedSellerType:site.sellerType}:{}),
       expectedRegion:site.region,includeMetrics:false,storeList:true,reportShopCount:page===1,captureCatalog:true});
     await check();
     if(response?.ok===false&&(response.rateLimited||isRateLimited(response.error)))throw Object.assign(new Error('商品读取限流。'),{rateLimited:true});
@@ -253,7 +263,7 @@ async function readCatalog({site,pageSize,readPage,check,pause}) {
     const {total,context,shopReceipt}=first;
     if(!shopReceipt||!matchesReceipt(shopReceipt,context,total,site))stopped();
     const {sourceUrl}=shopReceipt;
-    if(!total&&!first.products.length)return {total,sourceUrl};
+    if((!total&&!first.products.length)||(tabless&&total>9999))return {total,sourceUrl};
     if(!total||!first.products.length)stopped();
     if(total>9999)return {total,sourceUrl};
     pageSize=first.pageSize;
@@ -273,7 +283,10 @@ async function readCatalog({site,pageSize,readPage,check,pause}) {
       }catch(error){failed=true;throw error;}
     }
     const results=await Promise.allSettled(Array.from({length:Math.min(2,last-1)},worker));
-    const error=results.find(x=>x.status==='rejected');
+    // A sibling page can fail with a generic error in the same batch as a
+    // merchant challenge or throttle. Preserve the required shop-wide pause.
+    const error=results.find(x=>x.reason?.manualVerification)||results.find(x=>x.reason?.rateLimited)||
+      results.find(x=>x.status==='rejected');
     if(error)throw error.reason;
     const items=pages.take();
     if(!items)stopped();

@@ -2,7 +2,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 import {GROUP_RISK_LABEL} from '../src/operations-model.js';
 import {cleanFinance, mergeFinance} from './finance-summary.mjs';
-import {applySellerType,liveAuto,pauseMetrics} from './auto-sync.mjs';
+import {applySellerType,automaticCount,liveAuto,pauseMetrics} from './auto-sync.mjs';
 
 const groups = new Set(['count', 'identity', 'sps', 'growth', 'deposit', 'funds', 'health', 'violations']);
 export const depositIssues = ['seller_type','denied','request','subject'];
@@ -93,7 +93,7 @@ export async function startShopSummary(tx, key, bindingKey, deviceDigest, observ
   const flags=negotiated&&(await tx.query('SELECT health_enabled,product_auto_sync_enabled FROM operations_owner WHERE singleton=1 FOR SHARE')).rows[0];
   // A delayed first page from another device must not cancel a newer round,
   // even while that round is between reserving its sequence and saving count.
-  const {rows:[site]} = await tx.query(`SELECT summary->'count' AS count, summary_request->'countTime' AS pending,ignored,auto_sync
+  const {rows:[site]} = await tx.query(`SELECT summary->'count' AS count, summary_request,ignored,auto_sync
     FROM operations_shops
     WHERE shop_key = $1 AND EXISTS (SELECT 1 FROM operations_binding_sites WHERE shop_key = $1 AND binding_key = $2)
     FOR UPDATE`, [key, bindingKey]);
@@ -104,7 +104,7 @@ export async function startShopSummary(tx, key, bindingKey, deviceDigest, observ
   const permission=negotiated?{healthEnabled,...(autoId===undefined?{}:{autoId})}:{};
   if(metricVersion===1||(autoId!==undefined&&site.auto_sync.metricVersion===1))permission.metricVersion=1;
   const effective = Math.min(now(), observedAt);
-  if (effective < Math.max(site.count?.failedAt || site.count?.observedAt || 0, site.pending?.effective || 0)) {
+  if (effective < Math.max(site.count?.failedAt || site.count?.observedAt || 0, site.summary_request?.countTime?.effective || 0)) {
     return {skipped:'stale'};
   }
   const {rows} = await tx.query(`UPDATE operations_shops SET summary_request = jsonb_build_object(
@@ -112,7 +112,8 @@ export async function startShopSummary(tx, key, bindingKey, deviceDigest, observ
       'countTime', $4::jsonb, 'groups', '[]'::jsonb, 'financeVersion', $5::integer, 'productVersion', $6::integer) || $7::jsonb
     WHERE shop_key = $1 RETURNING summary_request`,
     [key, bindingKey, deviceDigest, JSON.stringify({reported:observedAt, effective}), financeVersion === 1 ? 1 : 0,
-      productVersion===1?1:0,JSON.stringify(negotiated?{...permission,autoSyncVersion:1}:permission)]);
+      productVersion===1?1:0,JSON.stringify({...permission,autoSyncVersion:negotiated?1:undefined,
+        previousAutomaticCount:automaticCount(site.summary_request)})]);
   return {sequence:rows[0].summary_request.sequence,...permission,...(financeVersion === 1 ? {financeVersion:1,payoutRateChars:32} : {})};
 }
 

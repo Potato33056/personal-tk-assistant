@@ -1,5 +1,11 @@
 # TK 运营中心全量盘点与执行顺序
 
+<a id="ops-tabless-products-1223"></a>
+
+## 2026-12-23 · 无商家页同步第五阶段
+
+[关页商品目录与商品经营](operations-same-account-handoff.md#ops-tabless-products-1223)已接入本地调度与服务。沿用现有权限、接口和存储，新增目录序号校验及多配置数量复查。没有新增开关或依赖。尚未进行综合验收、实店长测或交付。
+
 <a id="ops-tabless-finance-1223"></a>
 
 ## 2026-12-23 · 无商家页同步第四阶段

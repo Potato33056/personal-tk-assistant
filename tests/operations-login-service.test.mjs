@@ -75,7 +75,7 @@ test('login recovery keeps unsupported or unfinished metrics pending without ove
 });
 
 test('login catalog refresh traverses preflight, count, writes, insights and preserves the shorter count-only clock',{skip},async t=>{
-  const {a,browser,device,send,login,end,advance}=await setup(t);
+  const {a,b,browser,device,send,login,end,advance,db,restart}=await setup(t);
   await send('product-flags',{name:'product_auto_sync_enabled',enabled:true});
   const begin=headers=>login(headers,{performanceVersion:1});
   const count=async(headers,{autoId,loginRefresh,productEnabled},total)=>{
@@ -87,29 +87,86 @@ test('login catalog refresh traverses preflight, count, writes, insights and pre
     return sequence;
   };
   for(const profile of [a,null]){
-    const headers=profile??await device(browser),lease=await begin(headers);
-    const sequence=await count(headers,lease,1);
+    const headers=profile??await device(browser);
+    let lease=await begin(headers),sequence=await count(headers,lease,1);
+    const id=profile?'22':'23';
+    if(!profile){
+      // The refreshed list has the same size but different IDs. Simulate
+      // interruption between the count receipt and the new catalog upload.
+      const ids=()=>send('products/performance-ids',{...scope,autoId:lease.autoId},headers);
+      assert.deepEqual(await ids(),{skip:'incomplete'});
+      await end(headers,lease);
+      await restart();
+      lease=await send('auto/start',{shop,performanceVersion:1},headers);
+      assert.deepEqual(await ids(),{skip:'incomplete'});
+      // Reserving another summary without ever delivering its count must
+      // not forget the last confirmed automatic observation.
+      const pending=await send('summary/start',{shop,productVersion:1,observedAt:start,autoId:lease.autoId},headers);
+      assert.ok(pending.sequence>sequence);
+      assert.deepEqual(await ids(),{skip:'incomplete'});
+      const visible=await db.query('SELECT product_id FROM operations_products WHERE shop_key=$1 AND NOT removed',[key]);
+      assert.deepEqual(visible.rows,[{product_id:'22'}]);
+      sequence=await count(headers,lease,1);
+    }
     const ticket={...scope,sequence,silent:true,total:1};
     const {sync_key}=await send('products/begin',ticket,headers);
     assert.ok(sync_key);
-    await send('products/upload',{...ticket,sync_key,batch_no:1,items:[{product_id:'22',title:'模拟商品'}]},headers);
-    assert.equal((await send('products/complete',{...ticket,sync_key,product_ids:['22']},headers)).status,'completed');
+    await send('products/upload',{...ticket,sync_key,batch_no:1,items:[{product_id:id,title:'模拟商品'}]},headers);
+    assert.equal((await send('products/complete',{...ticket,sync_key,product_ids:[id]},headers)).status,'completed');
     const task={...scope,autoId:lease.autoId};
     assert.equal((await send('products/preflight',task,headers)).skip,'recent');
-    assert.deepEqual((await send('products/performance-ids',task,headers)).product_ids,['22']);
+    assert.deepEqual((await send('products/performance-ids',task,headers)).product_ids,[id]);
+    if(!profile){
+      // Another device may lag by a single millisecond at midnight.
+      await send('products/performance',{...task,sequence,observedAt:start-1,timeZone:'UTC',
+        dateRange:['2026-12-07','2026-12-14'],items:[{product_id:id,stats:{pv:7}}]},headers,400);
+    }
     assert.equal((await send('products/performance',{...task,sequence,observedAt:start,timeZone:'UTC',
-      dateRange:['2026-12-08','2026-12-15'],items:[{product_id:'22',stats:{pv:1}}]},headers)).saved,true);
+      dateRange:['2026-12-08','2026-12-15'],items:[{product_id:id,stats:{pv:1}}]},headers)).saved,true);
     await end(headers,lease);
     assert.equal((await begin(headers)).skipped,'interval');
   }
   const headers=await device(browser),lease=await begin(headers);
   await count(headers,lease,0);
+  assert.equal((await send('products/performance-ids',{...scope,autoId:lease.autoId},headers)).skip,'empty');
   assert.equal((await end(headers,lease)).nextSyncAt,start+6*hour);
   assert.equal((await begin(headers)).skipped,'interval');
+  // A retained login in another profile did not join the fresh login round.
+  // The old full catalog must not delay this site's next count by 20 hours.
+  const due=()=>send('auto/start',{shop,performanceVersion:1},b);
+  assert.deepEqual(await due(),{skipped:'interval',nextSyncAt:start+6*hour});
   advance(6*hour);
   const next=await send('auto/start',{shop},headers);
   assert.equal(next.productEnabled,true);
   assert.equal(next.loginRefresh,true);
+  await end(headers,next);
+  for(const [hours,total] of [[6,10000],[12,1]]){
+    const observedAt=start+hours*hour;
+    const grant=await due();
+    assert.equal(grant.catalogRefresh,true);
+    assert.equal(grant.loginRefresh,undefined);
+    assert.equal(grant.catalogRefreshSequence,undefined);
+    const autoId=grant.autoId,task={...scope,autoId};
+    assert.equal((await send('products/preflight',task,headers)).skip,'unbound');
+    assert.equal((await send('products/preflight',scope,b)).skip,'recent');
+    assert.equal((await send('products/preflight',task,b)).run,true);
+    const {sequence}=await send('summary/start',{shop,productVersion:1,observedAt,autoId},b);
+    await send('summary/finish',{key,sequence,observedAt,group:'count',value:{count:total}},b);
+    if(total===10000){
+      assert.equal((await send('products/performance-ids',task,b)).skip,'too_many');
+      assert.equal((await end(b,grant)).nextSyncAt,observedAt+6*hour);
+      advance(6*hour);
+      continue;
+    }
+    const ticket={...scope,sequence,silent:true,total};
+    const {sync_key}=await send('products/begin',ticket,b);
+    assert.ok(sync_key);
+    await send('products/upload',{...ticket,sync_key,batch_no:1,items:[{product_id:'24',title:'新商品'}]},b);
+    await send('products/complete',{...ticket,sync_key,product_ids:['24']},b);
+    assert.equal((await send('products/preflight',task,b)).skip,'recent');
+    assert.deepEqual((await send('products/performance-ids',task,b)).product_ids,['24']);
+    await end(b,grant);
+  }
 });
 
 test('a login flag cannot bypass an invalid site, disabled setting, ignored shop, pause or shelved grant',{skip},async t=>{

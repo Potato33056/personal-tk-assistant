@@ -2,6 +2,7 @@ import {localDepositNote,operationsShopKey} from './operations-model.js';
 import {checkAutomaticReceipts,runAutomaticProducts} from './operations-product-loader.js';
 import {metricJob,merchantPause} from './operations-metric-sync.js';
 import {productPerformance} from './operations-product-performance.js';
+import {isTablessSeller} from './product-adapter.js';
 
 export const dueAlarm='operations-auto-due';
 export const recoveryAlarm='operations-auto-recovery';
@@ -13,7 +14,7 @@ const labels={
   shelved:'店铺已搁置',ignored:'已忽略健康统计',disabled:'自动同步未开启',
   busy:'同店正在同步',interval:'尚未到同步时间',unconfirmed:'上传结果待核对',
   blocked:'请在商家后台完成验证',limited:'平台限流，已暂停',failed:'读取未完成',
-  noDocument:'无法确认商家后台页面，等待补查',catalogPage:'商品目录待打开商家后台后补查',
+  noDocument:'无法确认商家后台页面，等待补查',
   depositSubject:'未确认保证金账户主体，等待重试',
   funds:'资金数据已更新',fundsPartial:'资金未读全',deposit:'保证金数据已更新',depositPartial:'保证金未读全',
   depositLocal:localDepositNote,depositUnknown:'店铺类型待确认',depositDenied:'保证金读取权限不足',depositRequest:'保证金请求失败',
@@ -147,11 +148,12 @@ export function createAutoSync({chrome,storedSession,request,discoverSellers,obs
         if(outcome==='unconfirmed')await wakeAt(connection,version,now()+300000);
       }
       let catalogStatus=previous?.status;
-      if(productEnabled&&(!previous||(refresh&&previous.status==='completed'))){
-        if(!bound.tabId)status.push(bound.tabless?'catalogPage':'noDocument');
+      const refreshCatalog=refresh||grant.catalogRefresh===true;
+      if(productEnabled&&(!previous||(refreshCatalog&&previous.status==='completed'))){
+        if(!bound.tabId&&!isTablessSeller(bound))status.push('noDocument');
         else{
           await bound.assertCurrent();
-          const result=await readProducts({chrome,storedSession,request,connection,bound,autoId,loginRefresh:refresh,
+          const result=await readProducts({chrome,storedSession,request,connection,bound,autoId,loginRefresh:refreshCatalog,
             healthEnabled:grant.healthAllowed===true,healthSynced,now,refreshRisks,metricVersion:grant.metricVersion});
           catalogStatus=result.status;
           if(result.status==='blocked'||result.status==='limited')retry=result.status;

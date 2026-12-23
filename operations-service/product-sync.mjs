@@ -271,7 +271,9 @@ async function syncWithGrant(tx,action,input,deviceDigest,now) {
   const run=(await tx.query('SELECT * FROM operations_product_runs WHERE shop_key=$1 FOR UPDATE',[key])).rows[0];
   const at=now();
   if(action.startsWith('performance'))return productPerformance(tx,action,input,site,run,deviceDigest,at);
-  const refresh=autoId=>!!autoId&&site.auto_sync?.loginRefresh&&site.metric_sync?.login?.catalog&&run?.auto_id!==autoId;
+  const refresh=autoId=>!!autoId&&run?.auto_id!==autoId&&(
+    site.auto_sync?.catalogRefreshSequence===Number(run?.sequence)||
+    site.auto_sync?.loginRefresh&&site.metric_sync?.login?.catalog);
   if(action==='preflight') {
     if(input.autoId!==undefined&&!liveAuto(site.auto_sync,input.autoId,deviceDigest,at,'productEnabled',bindingKey))
       return {skip:'unbound'};
