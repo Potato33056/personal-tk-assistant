@@ -274,7 +274,12 @@ export async function readProducts(options = {}, merchantPage = '', pageContext 
           if(items.length>100||page>=(totalPages||1)||(!totalPages&&items.length)||(!items.length&&totalPages>1)||
               (pagination?.total_page==null&&items.length===100&&(!ids.size||ids.size>100))||
               new Set(stats.map(([key])=>key)).size!==stats.length||
-              stats.some(([key])=>!/^\d{1,32}$/.test(key)||(ids.size&&!ids.has(key))))throw failure('商品经营分页或商品编号不完整。');
+              stats.some(([key])=>!/^\d{1,32}$/.test(key)))throw failure('商品经营分页或商品编号不完整。');
+          // A batch of at most 100 cannot have 100 unique rows AND more pages.
+          // Discard that page. Only the catalog reader may start a new scan.
+          if(options.detectIgnoredFilter&&page===0&&ids.size&&ids.size<=100&&stats.length===100&&totalPages>1)
+            return {filterIgnored:true,stats:[],totalPages};
+          if(ids.size&&stats.some(([key])=>!ids.has(key)))throw failure('商品经营分页或商品编号不完整。');
         }
         return {stats,totalPages:totalPages||1};
       };

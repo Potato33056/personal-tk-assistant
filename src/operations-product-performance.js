@@ -8,20 +8,21 @@ const changed=()=>Object.assign(new Error('商品经营数据所属店铺或页�
 const incomplete=()=>new Error('商品经营数据分页不完整。');
 const critical=error=>error.scopeChanged||[401,403,409].includes(error.status);
 
-// A partial page is not a new snapshot. Restrict every request to IDs from the
-// authorized catalog, never the visible selection or a product supplied by a tab.
+// Only publish IDs from the authorized catalog, including when the platform
+// ignores the batch filter and returns a shop-wide ranking.
 async function readWindow({bound,ids,dateRange,context,read,pace,stale}) {
   const {sellerId,origin,region}=bound.shop;
   const ownership=bound.tabless?{expectedBindingKey:bound.shop.bindingKey,expectedSellerType:bound.shop.sellerType}:{};
-  const values=new Map();
-  for(let start=0;start<ids.length;start+=100){
-    const batch=ids.slice(start,start+100);
-    let pages=1;
+  const values=new Map(),allowed=new Set(ids);
+  async function collect(batch,expectedPages){
+    const ranking=!batch.length,seen=ranking?new Set():values;
+    let pages=expectedPages??1;
     for(let page=0;page<pages;page++){
       await pace();
       await bound.assertPage();
       if(stale())throw incomplete();
       const reply=await read({metricsOnly:true,metricsPage:page,metricsProductIds:batch,performanceVersion:1,dateRange,
+        detectIgnoredFilter:!ranking&&page===0,
         expectedSellerId:sellerId,expectedOrigin:origin,expectedRegion:region,...ownership},bound.url,context);
       await bound.assertPage();
       if(reply?.scopeChanged)throw changed();
@@ -30,15 +31,33 @@ async function readWindow({bound,ids,dateRange,context,read,pace,stale}) {
           manualVerification:reply?.manualVerification||(reply?.readBlocked&&!reply.merchantStatus),merchantStatus:reply?.merchantStatus});
       }
       const data=reply.data;
-      if(!Number.isSafeInteger(data?.totalPages)||data.totalPages<1||data.totalPages>batch.length||
-        data.page!==page||(page&&data.totalPages!==pages)||data.complete!==(page+1===data.totalPages)||
-        !Array.isArray(data.stats)||data.stats.length>batch.length||(!data.stats.length&&data.totalPages>1))throw incomplete();
+      const limit=ranking?100:batch.length;
+      if(!ranking&&page===0&&data?.filterIgnored){
+        if(!Number.isSafeInteger(data.totalPages)||data.totalPages<2||data.totalPages>100)throw incomplete();
+        return data.totalPages;
+      }
+      if(!Number.isSafeInteger(data?.totalPages)||data.totalPages<1||data.totalPages>limit||
+        data.page!==page||((ranking||page)&&data.totalPages!==pages)||data.complete!==(page+1===data.totalPages)||
+        !Array.isArray(data.stats)||data.stats.length>limit||(!data.stats.length&&data.totalPages>1)||
+        (ranking&&!data.complete&&data.stats.length!==100))throw incomplete();
       pages=data.totalPages;
       for(const row of data.stats){
-        if(!Array.isArray(row)||!batch.includes(row[0])||values.has(row[0]))throw incomplete();
+        if(!Array.isArray(row)||seen.has(row[0]))throw incomplete();
+        if(ranking){
+          seen.add(row[0]);
+          if(!allowed.has(row[0]))continue;
+        }else if(!batch.includes(row[0]))throw incomplete();
         values.set(row[0],normalizeProductStats(row[1]));
       }
     }
+  }
+  for(let start=0;start<ids.length;start+=100){
+    const rankingPages=await collect(ids.slice(start,start+100));
+    if(!rankingPages)continue;
+    values.clear();
+    await collect([],rankingPages);
+    if(!values.size)throw incomplete();
+    break;
   }
   return ids.map(product_id=>({product_id,stats:values.get(product_id)??{}}));
 }

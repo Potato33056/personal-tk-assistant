@@ -1,5 +1,9 @@
 # 星轨项目进度总表
 
+**2026-12-23 · 第七阶段关页复测两项通过。** [资金与经营修复](operations-same-account-handoff.md#ops-tabless-recheck-1223)已在泰国测试店验证。资金四项完整，5 件商品均按编号匹配并取得有效指标。见[复测边界](ui-acceptance-checklist.md#ops-tabless-recheck-1223)。待核的非零未读、多角色、多店及长测仍保留，未进入广州上线阶段。
+
+**2026-12-23 · 无商家页自动同步第七阶段部分验证。** 第六阶段已提交 `80feadd`。[泰国测试店关页实测](operations-same-account-handoff.md#ops-tabless-field-1223)两次未读为零，保证金与商品总数对上官方页面。资金调整和商品经营仍有缺口，[验收记录](ui-acceptance-checklist.md#ops-tabless-field-1223)列明待核范围。未进入第八阶段。
+
 **2026-12-23 · 无商家页自动同步第六阶段本地验收通过。** 第五阶段已提交 `c981549`。已修复 .40 覆盖后旧后台识别问题。[综合模拟](operations-same-account-handoff.md#ops-tabless-integration-1223)复核同店去重、回执补查、未读联动及原址升级回退。[验收记录](ui-acceptance-checklist.md#ops-tabless-integration-1223)列出模拟边界。尚未进入第七阶段测试店实证。
 
 **2026-12-23 · 无商家页自动同步第五阶段完成本地模拟。** 第四阶段已提交 `1c9d76f`。关闭商家页后可在后台核对[商品目录与商品经营](operations-same-account-handoff.md#ops-tabless-products-1223)。[验收记录](ui-acceptance-checklist.md#ops-tabless-products-1223)列明规模边界、回执恢复与未实测项目。下一阶段为本地综合验收。

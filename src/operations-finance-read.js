@@ -128,6 +128,17 @@ export async function readDeposit({request, passport, saleType, region, elapsed,
   return result;
 }
 
+// The first adjustment page can omit its sum when there are no records.
+// Missing money, an empty object or a last-page flag alone cannot establish that.
+function emptyAdjustments(data) {
+  if (Object.hasOwn(data,'sum_settlement_amount')) return false;
+  if (Object.hasOwn(data,'search_next_has_more') && data.search_next_has_more !== false) return false;
+  const empty = Array.isArray(data.order_records) && !data.order_records.length;
+  if (Object.hasOwn(data,'order_records') && !empty) return false;
+  if (Object.hasOwn(data,'total_record')) return [0,'0'].includes(data.total_record);
+  return empty && data.search_next_has_more === false;
+}
+
 async function readStatement(request, sellerId) {
   const base = {seller_id:sellerId, statement_version:'0'};
   const list = {...base, pagination_type:'1', need_total_amount:'true', from:'0', size:'1'};
@@ -150,6 +161,7 @@ async function readStatement(request, sellerId) {
   const values = {settled:settled.sum_settlement_amount, adjustment:adjustment.sum_settlement_amount,
     paid:paid.sum_payable_amount, unsettled:stat.to_settle_amount_stat};
   const statement = statementAmounts(values);
+  if (emptyAdjustments(adjustment)) statement.adjustment_amount = '0.0000';
   // Version 1 stores a statement as a single dated value. A partial set
   // must not refresh the clock or mix old and new amounts in one estimate.
   const missing = Object.keys(values).find(part => statement[part+'_amount'] === null);

@@ -1,5 +1,17 @@
 # TK 运营中心全量盘点与执行顺序
 
+<a id="ops-tabless-recheck-1223"></a>
+
+## 2026-12-23 · 第七阶段资金与经营复测
+
+[两项复测](operations-same-account-handoff.md#ops-tabless-recheck-1223)在泰国跨境测试店通过。明确空调整记零，普通缺项保留未知。批量筛选失效时按同店完整分页匹配目录。未扩大到全店上报、多店、多角色或消息正值验收。
+
+<a id="ops-tabless-field-1223"></a>
+
+## 2026-12-23 · 无商家页同步第七阶段，泰国跨境测试店抽查
+
+[关页实测](operations-same-account-handoff.md#ops-tabless-field-1223)已完成单店两次零未读与部分业务核对。调整汇总缺失、经营查询返回样本外商品，未通过整体验收。待核清空记录、筛选及分页语义后再复测。未进入广州升级。
+
 <a id="ops-tabless-integration-1223"></a>
 
 ## 2026-12-23 · 无商家页同步第六阶段

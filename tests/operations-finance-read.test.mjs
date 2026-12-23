@@ -183,6 +183,40 @@ test('TH statements accept flat and nested unsettled money without inferring the
   }
 });
 
+test('only a confirmed empty first adjustment page contributes zero in the verified statement currency',async()=>{
+  const read=(page,parts)=>run('funds',(_,q)=>q.get('tradeType')==='2'?page:undefined,independent,parts);
+  for(const page of [{order_records:[],search_next_has_more:false},{total_record:0,search_next_has_more:false},
+    {total_record:'0',order_records:[]}]){
+    const {calls,result}=read(page,['statement']);
+    const {funds}=await result;
+    assert.deepEqual(funds.statement,{currency:'USD',settled_amount:'100.0000',adjustment_amount:'0.0000',
+      paid_amount:'70.0000',unsettled_amount:'20.0000'});
+    assert.deepEqual(paths(calls),['common/get','order/list','order/list','list/detail','stat/info']);
+    assert.deepEqual(cleanFinance('funds',{funds}),{funds});
+  }
+  for(const page of [{},{search_next_has_more:false},{order_records:[]},{total_record:false},{total_record:' '},
+    {total:0},{total_record:0,order_records:[{}]},{total_record:0,order_records:null},
+    {total_record:0,search_next_has_more:true},{order_records:[],search_next_has_more:'false'},
+    {order_records:[],search_next_has_more:false,total_record:1},
+    {total_record:0,sum_settlement_amount:{}},{total_record:0,sum_settlement_amount:null}]){
+    const {funds}=await read(page).result;
+    assert.equal(funds.statement,undefined,JSON.stringify(page));
+    assert.equal(funds.statement_issue,'adjustment_missing');
+    assert.equal(funds.payouts.length,1);
+  }
+});
+
+test('empty adjustments do not repair a missing, malformed or conflicting statement part',async()=>{
+  for(const [paid,issue] of [[{},'paid_missing'],[money('1','THB'),'paid_currency_mismatch'],[money('0.00001'),'paid_format']]){
+    const {funds}=await run('funds',(path,q)=>{
+      if(q.get('tradeType')==='2')return {order_records:[],search_next_has_more:false};
+      if(path.endsWith('list/detail'))return {sum_payable_amount:paid};
+    },independent,['statement']).result;
+    assert.equal(funds.statement,undefined);
+    assert.equal(funds.statement_issue,issue);
+  }
+});
+
 test('each statement source has a redacted failure code on initial read and statement-only retry',async()=>{
   for (const [part,match] of [
     ['settled',(_,q)=>q.get('tradeType')==='1'],['adjustment',(_,q)=>q.get('tradeType')==='2'],

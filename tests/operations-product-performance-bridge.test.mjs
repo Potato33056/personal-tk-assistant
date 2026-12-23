@@ -76,6 +76,57 @@ test('worker keeps verified dates and sparse stats across batches, then checks a
   assert.deepEqual(f.local,{});
 });
 
+test('a seller ignoring the product filter is read once across the catalog, never once per batch',async t=>{
+  for(const mode of ['sample','catalog','duplicate','drift','truncated','short','denied','noMatch']){
+    await t.test(mode,async t=>{
+      const f=worker(),writes=[],queries=[];
+      const ids=Array.from({length:mode==='catalog'?101:5},(_,i)=>String(i+1));
+      f.request=async(_,route,body)=>{
+        if(route.endsWith('-ids'))return {sequence:4,product_ids:ids};
+        writes.push(body);
+        return {saved:true};
+      };
+      t.mock.method(globalThis,'fetch',async(address,init)=>{
+        if(new URL(address).pathname.endsWith('/seller/common/get'))return Response.json({code:0,data:{
+          seller:{seller_id:shop.sellerId,shop_region:shop.region,seller_type:2},
+          global_seller:{global_seller_id:'789',base_region:'TH'}}});
+        const {filter,list_control}=JSON.parse(init.body).request;
+        const page=list_control.pagination.page;
+        queries.push([filter.product_ids?.length??0,page]);
+        if(mode==='truncated'&&!filter.product_ids)return Response.json({code:0,data:{
+          items:[{meta:{product_id:'1'},stats:{pv:'12'}}]}});
+        const pages=mode==='drift'&&page?20:21;
+        if(mode==='denied'&&page===1)return new Response(null,{status:403});
+        const size=page===20?38:mode==='short'&&page===1?99:100;
+        const items=Array.from({length:size},(_,i)=>{
+          let id=String(10001+page*100+i);
+          if(mode!=='noMatch'){
+            if(!page&&i<4)id=String(i+1);
+            if(page===1&&i<96)id=String(i+6);
+            if(page===20&&i===0)id='5';
+            if(mode==='catalog'&&filter.product_ids)id=String(i+1);
+          }
+          if(mode==='duplicate'&&page===1&&i===99)id='10099';
+          return {meta:{product_id:id},stats:{pv:Number(id),other:'private'}};
+        });
+        return Response.json({code:0,data:{items,list_control:{next_pagination:{total_page:pages}}}});
+      });
+      const {status}=await productPerformance(f).run('round');
+      assert.equal(writes.length,1);
+      if(mode==='sample'||mode==='catalog'){
+        assert.equal(status,'performance');
+        assert.deepEqual(queries,[[Math.min(100,ids.length),0],...Array.from({length:21},(_,i)=>[0,i])]);
+        assert.deepEqual(writes[0].items,ids.map(product_id=>({product_id,stats:{pv:Number(product_id)}})));
+      }else{
+        assert.equal(status,mode==='denied'?'denied':'performanceFailed');
+        assert.equal(writes[0].items,undefined);
+        assert.equal(writes[0].failed,true);
+        assert.equal(queries.length,mode==='noMatch'?22:mode==='truncated'?2:3);
+      }
+    });
+  }
+});
+
 test('a worker discards mixed dates, a changed time zone and a midnight crossed before upload',async t=>{
   const real=Intl.DateTimeFormat.prototype.resolvedOptions;
   let switched=false;
