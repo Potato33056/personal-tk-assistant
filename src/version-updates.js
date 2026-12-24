@@ -2,11 +2,11 @@ const changelogUrl=new URL('./CHANGELOG.md',import.meta.url);
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 
 export function parseChangelog(markdown){
-  const sections=markdown.split(/^##[ \t]+(\d+\.\d+\.\d+)[ \t]*([^\r\n]*)\r?$/m);
+  const sections=markdown.split(/^##[ \t]+(\d+\.\d+\.\d+(?:\.\d+)?)[ \t]*([^\r\n]*)\r?$/m);
   const entries=[];
   for(let index=1;index<sections.length;index+=3){
     const [version,title,body]=sections.slice(index,index+3);
-    const notes=body.split(/\r?\n/).map(line=>line.trim().replace(/^[-*]\s+/,'')
+    const notes=body.split(/^##[ \t]/m,1)[0].split(/\r?\n/).map(line=>line.trim().replace(/^[-*]\s+/,'')
       .replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replaceAll('`','')).filter(Boolean);
     entries.push({version,title:title.trim(),notes});
   }

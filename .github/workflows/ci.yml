@@ -20,5 +20,6 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - run: npm ci --prefix operations-service --ignore-scripts --no-audit --no-fund
       - run: npm run build
       - run: npm test

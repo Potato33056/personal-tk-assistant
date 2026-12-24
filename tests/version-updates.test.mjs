@@ -5,11 +5,14 @@ import {parseChangelog,readVersionUpdates,renderVersionUpdates} from '../src/ver
 
 test('the star changelog supplies all versions in file order, including older paragraphs without subtitles',async()=>{
   const markdown=await readFile(new URL('../CHANGELOG.md',import.meta.url),'utf8');
-  const versionHeadings=[...markdown.matchAll(/^## (\d+\.\d+\.\d+)/gm)].map(match=>match[1]);
+  const versionHeadings=[...markdown.matchAll(/^## (\d+(?:\.\d+){2,3})\b/gm)].map(match=>match[1]);
   const entries=parseChangelog(markdown);
   assert.deepEqual(entries.map(entry=>entry.version),versionHeadings);
   const {version}=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
-  assert.equal(entries[0].version,version);
+  const manifest=JSON.parse(await readFile(new URL('../src/manifest.json',import.meta.url),'utf8'));
+  assert.equal(entries[0].version,manifest.version);
+  assert.equal(entries[0].version,version.replace(/-dev\.(\d+)$/,'.$1'));
+  assert.ok(!entries[0].notes.some(line=>line.startsWith('## ')));
   const previous=entries.find(entry=>entry.version==='0.2.115');
   assert.equal(previous.title,'希音跳转后自动回填入箱');
   assert.match(previous.notes[0],/后台按妙手账号合并核验/);

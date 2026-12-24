@@ -7,7 +7,7 @@ import {spawn} from 'node:child_process';
 import * as providers from '../src/providers.js';
 import {trialContentSecurityPolicy} from './trial-policy.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../dist');
-const {version}=JSON.parse(await fs.readFile(path.join(root,'../package.json'),'utf8'));
+const {version}=JSON.parse(await fs.readFile(path.join(root,'manifest.json'),'utf8'));
 const token=crypto.randomBytes(32).toString('hex');
 const port=Number(process.env.TK_TRIAL_PORT||4320);
 const origin='http://127.0.0.1:'+port;
