@@ -44,4 +44,4 @@
 
 ## 新会话起始指令
 
-> 在 `C:/Users/luv_w/Documents/ChatGPT/demo/personal-tk-assistant` 继续维护 `codex/duohong-slash-models`，读 README、AGENTS 和本交接，先核对 Git。沿用已有一期共享服务，按极光 v3.3.2 的用户流程实现星轨账号直登、逐店确认绑定、扣分违规和差评自动入库、多机汇总。第二台 Windows 电脑做局域网主机，两台实体电脑用模拟店验收。使用同一个星轨账号，日常流程无需配对码或 Docker。先别动真店和正式发布包，不测 TUN，保留旧任务待核对记录，不扩大范围。
+> 在 `C:/Users/example-user/Documents/ChatGPT/demo/personal-tk-assistant` 继续维护 `codex/duohong-slash-models`，读 README、AGENTS 和本交接，先核对 Git。沿用已有一期共享服务，按极光 v3.3.2 的用户流程实现星轨账号直登、逐店确认绑定、扣分违规和差评自动入库、多机汇总。第二台 Windows 电脑做局域网主机，两台实体电脑用模拟店验收。使用同一个星轨账号，日常流程无需配对码或 Docker。先别动真店和正式发布包，不测 TUN，保留旧任务待核对记录，不扩大范围。
