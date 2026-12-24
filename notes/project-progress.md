@@ -368,9 +368,11 @@
 
 建表于 2026-12-12（北京时间）。功能对照依据为极光 v3.3.2 原包。星轨发布基线为 v0.2.116（`dc2389d`），运营中心一期在本地分支 `codex/operations-v0.2.116` 集成。发布包内已有当前店扣分违规和差评，跨电脑同步属于开发版。[发布交接][release]
 
-2026-12-14 更新。当前联测使用 [0.2.118 运营中心 R4](operations-same-account-handoff.md#r4)。插件和服务源码包分开交付，已完成本机解压联测，计划转入云服务器验收。[R1～R3](operations-same-account-handoff.md#r2)、早前的 [工作台 UI 独立体验包](ui-acceptance-checklist.md#step-8-usability)和[采集测试版](0.2.106-workbench-refactor-handoff.md#0118-test)均保留，正式下载仍指向 v0.2.116。
+2026-12-14 更新。当前使用 [0.2.118 R4 云端模拟店联测包](operations-same-account-handoff.md#r4-public)。广州试用机公网 HTTPS、登录与退出验证、模拟续签和插件解压离线复验通过。前期记录包括[原 R4](operations-same-account-handoff.md#r4)、[试用机内部验收](operations-same-account-handoff.md#r4-cloud)及[本机 Chrome 临时加密连接和原包复验](operations-same-account-handoff.md#r4-connection)。[R1～R3](operations-same-account-handoff.md#r2)、早前的 [工作台 UI 独立体验包](ui-acceptance-checklist.md#step-8-usability)和[采集测试版](0.2.106-workbench-refactor-handoff.md#0118-test)均保留，正式下载仍指向 v0.2.116。
 
 **2026-12-14 · R3 后开发进度。** 运营中心一期 [P0 / P1 对照与私服依赖](operations-same-account-handoff.md#health-p01)和[双主题实图](ui-acceptance-checklist.md#health-p01)已更新。915 项离线测试、18 项同机双浏览器模拟验收通过。新代码未装到局域网主机，仍需配套更新服务和插件。01、02、07、08、29 继续按原编号跟踪。
+
+**2026-12-15 · 第 01、02、07 项联测进度。** 用户确认 12 月 14 日的[公网模拟店联测](operations-same-account-handoff.md#r4-public)使用两台实体电脑。另一台比特和本机 Ego 的同账号汇总一致，均为 2 店、3 条临期申诉、2 条未回复差评。Ego 登录插件时同步 D 店，打开 C 店自动更新违规与差评。刷新 C 店 3 次、切回 D 店并刷新 2 次，时间和明细未再变化。下一步核对 07 跨机忽略与恢复。01 的局域网故障单独保留。
 
 ### UI 规范与迁移进度
 
@@ -406,7 +408,7 @@
 
 1. **先处理主流程和已知异常。** 04 的批量采集入箱和同一件商品从采集到提交的模拟全流程仍待跟进。03 模拟上架确认、05 妙手公用箱默认地区、06 窄屏 ERP 弹窗及 20 货源统计文案已通过隔离复验。
 2. **再核对已有功能，补原版缺项。** 先核对 08～15、17～19 中可独立验的部分，包括当前店违规与差评导出、ERP、商品、促销、图文、页面工具和多鸿读单。随后按 21～28 处理缺项。22 先取有效地区配置样本，27 接在 19 的订单核对之后，28 按已确认的入口范围处理。
-3. **再集中做服务器。** 运营中心已在本机通过[R2](ui-acceptance-checklist.md#ops-r2)、[一期 P0 / P1 模拟复验](ui-acceptance-checklist.md#health-p01)和 [R4 解压联测](operations-same-account-handoff.md#r4)。计划改用云服务器。待域名及 HTTPS 服务就绪，先验证比特子账号代理窗口能否访问新的验收地址，再做 02 两台实体电脑分店验收、07 插件多店操作跨机回读。01 的原局域网故障保留历史状态。
+3. **再集中做服务器。** 运营中心已在本机通过[R2](ui-acceptance-checklist.md#ops-r2)、[一期 P0 / P1 模拟复验](ui-acceptance-checklist.md#health-p01)和 [R4 解压联测](operations-same-account-handoff.md#r4)。[广州试用机内部验收](operations-same-account-handoff.md#r4-cloud)和[公网双机访问与汇总核对](operations-same-account-handoff.md#r4-public)已通过，长期地区待定。接着核对 07 跨机操作与 02 剩余场景。01 的原局域网故障保留历史状态。
 
 16 正式上架，以及其他需要真店写入或付费生成的步骤，保留待验至另行授权。29～36 的极光私服与商业权益按各行依赖单列。当前验收限模拟店，TUN 和正式发布包继续沿用既定范围。
 
@@ -422,7 +424,7 @@
 | 编号 | 项目 | 状态 | 最后核对 | 验收记录或对照依据 | 下一步及验收结果要求 | 极光私服 |
 |---|---|---|---|---|---|---|
 | 01 | 比特子账号代理窗口连接局域网运营中心 | 验过有问题 | 2026-12-12 | 用户现场确认普通浏览器、比特直连窗口可打开。另一台电脑的子账号代理窗口截图显示，访问健康页报 `ERR_SOCKS_CONNECTION_FAILED`。根因待核。 | 在报错电脑的模拟店代理窗口复查。记录星轨域名的健康响应，并核对 TK 仍走该店代理。 | 否，使用星轨局域网服务 |
-| 02 | 运营中心双实体机验收 | 做了待验 | 2026-12-15 | [专项 39～44、55、56](ui-acceptance-checklist.md#ops-39-44)在同机两个 Chrome 配置验证计时、关闭商家标签后定时复核及同步。原同机双 Chrome 两家模拟店。原 15 项见 `reports/operations-phase1-m6LTQm/result.json`。[R2](operations-same-account-handoff.md#r2) 17 项，[P0 / P1](operations-same-account-handoff.md#health-p01) 和 [R4 解压联测](operations-same-account-handoff.md#r4) 各 18 项通过。覆盖确认绑定、自动同步、开关与忽略、退出隔离、重启持久化、店铺状态及三类评价。 | 云端验收地址在两端可访问后，两台实体电脑用同一星轨账号分别确认一家模拟店。重开已启用统计且满足 15 小时间隔的商家页，在两端按店铺及记录 ID 核对违规、差评和待办。 | 否，星轨共享服务和两台电脑 |
+| 02 | 运营中心双实体机验收 | 做了待验 | 2026-12-15 | [R4 双实体机基础联测通过](operations-same-account-handoff.md#r4-public)。比特与 Ego 同账号看到相同的 C、D 店和汇总，Ego 自动同步与间隔内刷新去重通过。[专项 39～44、55、56](ui-acceptance-checklist.md#ops-39-44)在同机两个 Chrome 配置验证计时、关闭商家标签后定时复核及同步。原同机双 Chrome 两家模拟店。原 15 项见 `reports/operations-phase1-m6LTQm/result.json`。[R2](operations-same-account-handoff.md#r2) 17 项，[P0 / P1](operations-same-account-handoff.md#health-p01) 和 [R4 解压联测](operations-same-account-handoff.md#r4) 各 18 项通过。覆盖确认绑定、自动同步、开关与忽略、退出隔离、重启持久化、店铺状态及三类评价。[广州试用机](operations-same-account-handoff.md#r4-cloud)通过两店接口汇总、重启回读及独立库 25 会话并发校验。 | 保留 C、D 店现有绑定，满 15 小时后重开已启用统计的模拟商家页，核对自动更新及两端违规、差评的记录 ID。另用新模拟店验证两端分别首次确认绑定。 | 否，星轨共享服务和两台电脑 |
 | 03 | 模拟上架确认按钮不能提交 | 已验收 | 2026-12-12 | [发布记录][release]及[第 6 步](ui-acceptance-checklist.md#step-6)曾在提交前失败。[模拟预览](../tests/workbench-workspace-smoke.mjs)误把店铺 ID 当作店名。按[工作台引擎](../src/workbench-engine.js)修正模拟返回后，0.2.118 本地开发版[隔离复验](ui-acceptance-checklist.md#step-7)确认预览发送 `fixture-shop`，输入 ID 不能提交，输入“发布到 模拟改品店”只提交一次。 | 模拟确认已结项。整条业务流程按 04 验收。 | 否 |
 | 04 | 星轨采集、改品、保存及上架提交模拟全流程 | 做了待验 | 2026-12-14 | 用户截图为 2/3、核验中 1 件。R3 [任务详情关闭回归](ui-acceptance-checklist.md#task-drawer-r3)只覆盖嵌入页交互。[第二轮易用性复验](ui-acceptance-checklist.md#step-8-usability)覆盖本项的界面操作。此前希音 5/5 入箱。灰标只读核对 60 张符合。分页修复前 3 件、8 件各新增 1 件，均无重复，原 12 件停在希音登录页。详情直读 3 件共 26 组属性均对上。0.2.117 用户实测[单件延迟入箱](product-workbench.md#0117-single)通过，同源 1 条，星轨 0/1 → 1/1。0.2.118 修复等待期间的任务显示与同商品网址参数跳转误判，885 项离线测试及 3 组浏览器模拟通过，升级后 263 个文件一致。另有一件改品重开核对标题、描述、图片、SKU，状态为待上架。[单件回证][handoff]。 | 先按 [3 件验收步骤](0.2.106-workbench-refactor-handoff.md#0118-test)核对原批次、同货源参数变化、实际新增、同源重复及未决数，未决商品不重采。通过后再测 8、12 件。03 通过后用同一件模拟商品走到提交，核对目标店、回执和提交次数。 | 否，模拟全流程使用模拟店和模拟 ERP，采集实测依赖希音和妙手 |
 | 05 | 妙手 AI 标题默认地区为空 | 已验收 | 2026-12-12 | [发布记录][release]和 v0.2.115 已复现。按极光 v3.3.2 的 `readable/chance.c38897cc.js` 第 206060～206096 行核对，无配置公用箱回退至 US。[工具联动](../tests/extra-tools-integration-smoke.mjs)及[弹窗](../tests/erp-dialogs-smoke.mjs)保留原断言并通过。[页面工具](../tests/miaoshou-page-tools-smoke.mjs)复验手选 TH 并重开、清空后不生成，其他来源仍按可用站点选择。 | 公用箱缺省值已结项。真实生成和写回仍按业务验收范围处理。 | 否 |
