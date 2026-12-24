@@ -208,7 +208,7 @@ export async function checkOrderGroups(page, panel, reports) {
     assert.ok(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   }
   if (width === 1366) {
-    const longDesign = 'SombraFresca_买家字母SY_米色格纹_印花与边框核对_生产确认稿';
+    const longDesign = 'ExampleStore_买家字母SY_米色格纹_印花与边框核对_生产确认稿';
     const cell = first.locator('[data-field="design"]');
     const input = cell.locator('input');
     await input.fill(longDesign);
