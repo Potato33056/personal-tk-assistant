@@ -48,6 +48,12 @@
 
 [本地调度与授权](operations-same-account-handoff.md#ops-tabless-scheduling-1223)已覆盖登录首轮、分站核验、重复触发合并、断网补查和短任务优先。保持现有开关及普通成功间隔。未增加已交付功能计数。未读接入、其他模块的关页采集和真实环境验收另列。
 
+<a id="ops-deposit-type-live-1223"></a>
+
+## 2026-12-23 · 店型补报已部署广州，完整扩展 .40 已交付
+
+服务和扩展均来自 `6005ccd`。店型补报、待确认及错误分流已通过隔离模拟。线上已核对本土免缴和历史失败的并存情况，未按国家直接改写历史。新扩展正式店铺的上报结果待核。见[交付](operations-same-account-handoff.md#ops-deposit-type-live-1223)与[验收](ui-acceptance-checklist.md#ops-deposit-type-live-1223)。
+
 <a id="ops-deposit-type-receipt-1223"></a>
 
 ## 2026-12-23 · .39 店型补报（仅本地）

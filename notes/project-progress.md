@@ -16,6 +16,8 @@
 
 **2026-12-23 · 无商家页自动同步第二阶段已完成本地模拟。** 登录首轮、同店多配置协调、关页验店、回执恢复和短任务优先已通过[本地验收](ui-acceptance-checklist.md#ops-tabless-scheduling-1223)。[交接与后续范围](operations-same-account-handoff.md#ops-tabless-scheduling-1223)。线上和交付扩展仍为 .40。
 
+**2026-12-23 · 店型补报已升级广州，完整扩展 0.2.118.40 已交付。** 本地提交 `6005ccd`。数据库副本及 112 份网页资源核验通过。未操作比特，原有保证金失败记录需等对应浏览器更新并有效上报。见[交付与回退](operations-same-account-handoff.md#ops-deposit-type-live-1223)和[验收](ui-acceptance-checklist.md#ops-deposit-type-live-1223)。
+
 **2026-12-23 · .39 保证金店型漏报已在本地修复。** 同店后续确认的店型随授权任务补报，免缴后停止保证金重试。店型待确认、权限不足及请求失败分别提示。见[交接](operations-same-account-handoff.md#ops-deposit-type-receipt-1223)与[验收](ui-acceptance-checklist.md#ops-deposit-type-receipt-1223)。未更新广州或交付包。
 
 **2026-12-23 · 保证金按店型处理已升级广州并交付完整扩展 0.2.118.39。** 应用提交 `6b74f1e`。原库副本、线上服务和公网资源复验通过。未操作比特，历史店铺等待新插件上报店型。见[交付与回退](operations-same-account-handoff.md#ops-local-deposit-live-1223)和[线上与模拟验收](ui-acceptance-checklist.md#ops-local-deposit-live-1223)。

@@ -76,6 +76,16 @@
 - `auto/start` 的 `loginRefresh` 由服务按有效设备会话及绑定站点判定，首轮待办存在原有 `metric_sync` 中。重复事件合并，保留未确认票据、暂停、限流、失败退避和数量预检。插件登录本身不会解除平台人工验证。未新增服务路由或表。
 - 健康可关页调度，关页可先查健康、摘要、目录和经营回执。缺读取能力时保留未完成项。短任务调度以模拟回调验证，第三阶段再接入未读统计和独立回执。第四、五阶段再迁移财务、摘要、目录和经营的实际读取器。[本地验收](ui-acceptance-checklist.md#ops-tabless-scheduling-1223)。
 
+<a id="ops-deposit-type-live-1223"></a>
+
+## 2026-12-23 · 广州店型补报上线与 0.2.118.40 完整扩展
+
+本地修复提交 `6005ccd`，原线上程序 `6b74f1e`。广州增量包 `type-6005ccd.zip` 的 SHA-256 为 `0a6fd758f1d87f4cc2b69da9d73a4909d459839faeeab4bf69cc4d742e45e6fa`。按旧版 141 份运行文件清单核对，更新 10 份，其中网页资源 6 份。新清单 SHA-256 为 `b8283b390bb43fa937ec5c92b792a433e63f8c709732e89ea3165deb7534991e`。
+
+- `example-ops.service` 经 `example-version.conf` 指向 `<DEPLOY_DIR>/app/operations-service/server.mjs`。原 IP、HTTPS、网关、鉴权、限流、独立取价、主服务网络隔离和日用数据库均沿用。未增加接口、端口或数据库表。
+- 同机备份目录匹配 `<BACKUP_DIR>`，本次仅一份，目录权限 0700。保存了 .39 程序、服务配置、冷备和试启副本。回退前先保全后续数据并核实兼容性。停写后仅移出本轮 `example-version.conf`，重载并核对 `example-version.conf` 指向 `<DEPLOY_DIR>`，再启动及复验。无需覆盖日用库。旧服务无法接收新店型专用回执，回退时同步处理已更新的扩展。
+- 交付目录 `demo/星轨-广州云端交付-0.2.118.40/`，含完整 ZIP 和安装说明。ZIP SHA-256 为 `5ba052c9bc351a075bc9a93b3b46fa9fbde3420a88d750d2076421f77853d5ae`。原路径升级，保留原 ID、绑定及历史任务。未操作比特或商家后台。见[线上与模拟验收](ui-acceptance-checklist.md#ops-deposit-type-live-1223)。
+
 <a id="ops-deposit-type-receipt-1223"></a>
 
 ## 2026-12-23 · .39 店型补报修复（仅本地）
